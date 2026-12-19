@@ -1,0 +1,13 @@
+# Scan Terraform and GitHub Actions files.
+framework:
+  - terraform
+  - github_actions
+
+# Compact CLI output (no code blocks).
+compact: true
+
+# Do not download external Terraform modules during scans.
+download-external-modules: false
+
+# Every skipped check must be listed under skip-check with a reason in a comment.
+skip-check: []

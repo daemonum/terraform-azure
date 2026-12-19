@@ -4,3 +4,5 @@ tflint = "0.66.0"
 actionlint = "1.7.12"
 checkov = "3.4.15"
 powershell = "7.7.1"
+# Required by mise's pypi backend to install checkov.
+uv = "0.14.0"

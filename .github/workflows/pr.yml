@@ -1,0 +1,74 @@
+name: PR checks
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Check out the PR without persisting the token in git config.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Install the tools pinned in mise.toml.
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+
+      # Check Terraform formatting.
+      - name: Terraform fmt
+        run: |
+          set -euo pipefail
+          terraform fmt -check -recursive
+
+      # Validate bootstrap and each environment root module.
+      - name: Terraform validate
+        run: |
+          set -euo pipefail
+          modules=()
+          if [[ -d bootstrap ]]; then
+            modules+=("bootstrap")
+          fi
+          if [[ -d environments ]]; then
+            for dir in environments/*; do
+              if [[ -d "$dir" ]]; then
+                modules+=("$dir")
+              fi
+            done
+          fi
+          if (( ${#modules[@]} == 0 )); then
+            echo "No Terraform root modules (bootstrap or environments/*) exist yet; skipping validate."
+            exit 0
+          fi
+          for module in "${modules[@]}"; do
+            echo "Validating ${module}"
+            terraform -chdir="${module}" init -backend=false -input=false
+            terraform -chdir="${module}" validate
+          done
+
+      # Lint Terraform with the repo's .tflint.hcl ruleset.
+      - name: TFLint
+        run: |
+          set -euo pipefail
+          tflint --init --config=.tflint.hcl
+          tflint --recursive --config=.tflint.hcl
+
+      # Scan Terraform and GitHub Actions files with .checkov.yaml.
+      - name: Checkov
+        run: |
+          set -euo pipefail
+          checkov -d . --config-file .checkov.yaml
+
+      # Lint the GitHub Actions workflows.
+      - name: Actionlint
+        run: |
+          set -euo pipefail
+          actionlint

@@ -1,7 +1,6 @@
-# Inputs for the network module: naming, placement, address space and subnet ranges.
 variable "name_prefix" {
   type        = string
-  description = "Prefix used to name the virtual network, subnets and network security groups."
+  description = "Prefix for network resource names."
 
   validation {
     condition     = can(regex("^[a-z0-9-]{3,24}$", var.name_prefix))
@@ -11,17 +10,17 @@ variable "name_prefix" {
 
 variable "location" {
   type        = string
-  description = "Azure region where the network resources are deployed."
+  description = "Azure region for network resources."
 }
 
 variable "resource_group_name" {
   type        = string
-  description = "Name of the resource group that contains the network resources."
+  description = "Resource group for network resources."
 }
 
 variable "address_space" {
   type        = list(string)
-  description = "One or more CIDR blocks for the virtual network address space."
+  description = "Virtual network CIDR blocks."
 
   validation {
     condition     = length(var.address_space) > 0 && alltrue([for cidr in var.address_space : can(cidrhost(cidr, 0))])
@@ -31,7 +30,7 @@ variable "address_space" {
 
 variable "aks_nodes_subnet_prefix" {
   type        = string
-  description = "CIDR prefix for the AKS nodes subnet."
+  description = "AKS nodes subnet CIDR."
 
   validation {
     condition     = can(cidrhost(var.aks_nodes_subnet_prefix, 0))
@@ -41,7 +40,7 @@ variable "aks_nodes_subnet_prefix" {
 
 variable "private_endpoints_subnet_prefix" {
   type        = string
-  description = "CIDR prefix for the private endpoints subnet."
+  description = "Private endpoints subnet CIDR."
 
   validation {
     condition     = can(cidrhost(var.private_endpoints_subnet_prefix, 0))
@@ -51,6 +50,6 @@ variable "private_endpoints_subnet_prefix" {
 
 variable "tags" {
   type        = map(string)
-  description = "Tags applied to resources that support them."
+  description = "Tags applied to supported resources."
   default     = {}
 }

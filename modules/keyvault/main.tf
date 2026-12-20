@@ -1,4 +1,3 @@
-# Key Vault with RBAC authorization; access policies are never used.
 resource "azurerm_key_vault" "this" {
   name                          = var.name
   location                      = var.location
@@ -18,7 +17,6 @@ resource "azurerm_key_vault" "this" {
   }
 }
 
-# Private DNS zone for the Key Vault private endpoint.
 resource "azurerm_private_dns_zone" "this" {
   count = var.enable_private_endpoint ? 1 : 0
 
@@ -27,7 +25,6 @@ resource "azurerm_private_dns_zone" "this" {
   tags                = var.tags
 }
 
-# Link the private DNS zone to the caller's virtual network without auto-registration.
 resource "azurerm_private_dns_zone_virtual_network_link" "this" {
   count = var.enable_private_endpoint ? 1 : 0
 
@@ -38,7 +35,6 @@ resource "azurerm_private_dns_zone_virtual_network_link" "this" {
   tags                 = var.tags
 }
 
-# Private endpoint for the Key Vault vault subresource.
 resource "azurerm_private_endpoint" "this" {
   count = var.enable_private_endpoint ? 1 : 0
 

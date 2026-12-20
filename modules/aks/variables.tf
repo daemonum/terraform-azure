@@ -1,7 +1,6 @@
-# Inputs for the AKS module: naming, placement, cluster settings, networking and access.
 variable "name" {
   type        = string
-  description = "Name of the AKS cluster. Must be 1 to 63 characters, start and end with a letter or number, and contain only letters, numbers and hyphens."
+  description = "AKS cluster name (1-63 letters, digits or hyphens)."
 
   validation {
     condition     = can(regex("^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$", var.name))
@@ -11,17 +10,17 @@ variable "name" {
 
 variable "location" {
   type        = string
-  description = "Azure region where the AKS cluster and its node resource group are deployed."
+  description = "Azure region for the cluster."
 }
 
 variable "resource_group_name" {
   type        = string
-  description = "Name of the resource group that contains the AKS cluster."
+  description = "Resource group for the cluster."
 }
 
 variable "dns_prefix" {
   type        = string
-  description = "DNS prefix used for the AKS API server and cluster FQDN. Must be 1 to 54 characters of lowercase letters, digits and hyphens, starting and ending with a letter or digit."
+  description = "DNS prefix for the API server FQDN."
 
   validation {
     condition     = can(regex("^[a-z0-9]([a-z0-9-]{0,52}[a-z0-9])?$", var.dns_prefix))
@@ -31,7 +30,7 @@ variable "dns_prefix" {
 
 variable "kubernetes_version" {
   type        = string
-  description = "Kubernetes version for the cluster and system node pool; null uses the AKS default version."
+  description = "Kubernetes version; null uses the AKS default."
   default     = null
 
   validation {
@@ -42,7 +41,7 @@ variable "kubernetes_version" {
 
 variable "sku_tier" {
   type        = string
-  description = "AKS cluster SKU tier: Free or Standard. Free has no uptime SLA or paid control plane."
+  description = "Cluster SKU tier: Free or Standard."
   default     = "Free"
 
   validation {
@@ -53,7 +52,7 @@ variable "sku_tier" {
 
 variable "tenant_id" {
   type        = string
-  description = "Microsoft Entra tenant GUID used for cluster authentication and Azure RBAC."
+  description = "Microsoft Entra tenant ID."
 
   validation {
     condition     = can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.tenant_id))
@@ -63,7 +62,7 @@ variable "tenant_id" {
 
 variable "node_subnet_id" {
   type        = string
-  description = "Resource ID of the existing subnet that hosts the system node pool."
+  description = "Existing subnet ID for the system node pool."
 
   validation {
     condition     = length(var.node_subnet_id) > 0
@@ -73,7 +72,7 @@ variable "node_subnet_id" {
 
 variable "system_node_vm_size" {
   type        = string
-  description = "Azure VM size for the system node pool."
+  description = "VM size for the system node pool."
   default     = "Standard_D2as_v5"
 
   validation {
@@ -84,7 +83,7 @@ variable "system_node_vm_size" {
 
 variable "system_node_count" {
   type        = number
-  description = "Number of nodes in the system node pool (1 to 10)."
+  description = "System node pool node count (1-10)."
   default     = 1
 
   validation {
@@ -95,7 +94,7 @@ variable "system_node_count" {
 
 variable "system_node_zones" {
   type        = list(string)
-  description = "Availability zones (for example 1, 2 or 3) for the system node pool; empty lets AKS place nodes without zone pinning."
+  description = "Availability zones for the system node pool; empty lets AKS choose."
   default     = []
 
   validation {
@@ -106,7 +105,7 @@ variable "system_node_zones" {
 
 variable "system_node_os_disk_size_gb" {
   type        = number
-  description = "OS disk size in GB for each system node pool node."
+  description = "OS disk size in GB for system nodes."
   default     = 30
 
   validation {
@@ -117,7 +116,7 @@ variable "system_node_os_disk_size_gb" {
 
 variable "pod_cidr" {
   type        = string
-  description = "CIDR block from which pod IP addresses are allocated in overlay networking."
+  description = "Pod CIDR for overlay networking."
   default     = "192.168.0.0/16"
 
   validation {
@@ -128,7 +127,7 @@ variable "pod_cidr" {
 
 variable "service_cidr" {
   type        = string
-  description = "CIDR block from which Kubernetes service cluster IPs are allocated."
+  description = "Kubernetes service CIDR."
   default     = "172.16.0.0/16"
 
   validation {
@@ -139,7 +138,7 @@ variable "service_cidr" {
 
 variable "dns_service_ip" {
   type        = string
-  description = "IP address of the Kubernetes DNS service inside service_cidr."
+  description = "Kubernetes DNS service IP inside service_cidr."
   default     = "172.16.0.10"
 
   validation {
@@ -160,7 +159,7 @@ variable "dns_service_ip" {
 
 variable "api_server_authorized_ip_ranges" {
   type        = list(string)
-  description = "CIDR blocks allowed to reach the AKS API server; empty leaves the API server open to all addresses."
+  description = "Allowed API server CIDR ranges; empty allows all."
   default     = []
 
   validation {
@@ -171,7 +170,7 @@ variable "api_server_authorized_ip_ranges" {
 
 variable "log_analytics_workspace_id" {
   type        = string
-  description = "Resource ID of the Log Analytics workspace that receives AKS monitoring data."
+  description = "Log Analytics workspace ID for monitoring."
 
   validation {
     condition     = length(var.log_analytics_workspace_id) > 0
@@ -181,7 +180,7 @@ variable "log_analytics_workspace_id" {
 
 variable "admin_group_object_ids" {
   type        = list(string)
-  description = "Object IDs of Microsoft Entra groups granted cluster administrator access through Azure RBAC."
+  description = "Microsoft Entra group IDs with cluster admin via Azure RBAC."
   default     = []
 
   validation {
@@ -192,7 +191,7 @@ variable "admin_group_object_ids" {
 
 variable "cluster_admin_principal_ids" {
   type        = list(string)
-  description = "Object IDs of principals granted Azure Kubernetes Service RBAC Cluster Admin on the cluster."
+  description = "Principal IDs granted AKS RBAC Cluster Admin."
   default     = []
 
   validation {
@@ -203,6 +202,6 @@ variable "cluster_admin_principal_ids" {
 
 variable "tags" {
   type        = map(string)
-  description = "Tags applied to resources that support them."
+  description = "Tags applied to supported resources."
   default     = {}
 }

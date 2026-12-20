@@ -1,4 +1,3 @@
-# AKS cluster with system-assigned identity, Microsoft Entra Azure RBAC and local accounts disabled.
 resource "azurerm_kubernetes_cluster" "this" {
   name                              = var.name
   location                          = var.location
@@ -39,8 +38,7 @@ resource "azurerm_kubernetes_cluster" "this" {
     }
   }
 
-  # Cilium data plane with Cilium network policy: overlay pods draw IPs from pod_cidr
-  # instead of consuming subnet addresses, so the node subnet can stay small.
+  # Cilium overlay gives pods IPs from pod_cidr, so the node subnet can stay small.
   network_profile {
     network_plugin      = "azure"
     network_plugin_mode = "overlay"
@@ -69,20 +67,19 @@ resource "azurerm_kubernetes_cluster" "this" {
     msi_auth_for_monitoring_enabled = true
   }
 
-  # Required block in azurerm 5.16; Manual mode keeps node auto-provisioning off for a fixed, cost-aware pool.
+  # Required in azurerm 5.16; Manual keeps auto-provisioning off for a fixed pool.
   node_provisioning_profile {
     mode = "Manual"
   }
 }
 
-# Network Contributor on the node subnet lets the cluster manage node NICs there when using Azure CNI on a custom subnet.
+# Network Contributor on the node subnet only; the cluster identity manages node NICs there.
 resource "azurerm_role_assignment" "cluster_network_contributor" {
   scope                = var.node_subnet_id
   role_definition_name = "Network Contributor"
   principal_id         = azurerm_kubernetes_cluster.this.identity[0].principal_id
 }
 
-# Azure Kubernetes Service RBAC Cluster Admin on the cluster for each configured admin principal.
 resource "azurerm_role_assignment" "cluster_admin" {
   for_each = toset(var.cluster_admin_principal_ids)
 

@@ -65,7 +65,7 @@ variable "log_analytics_retention_in_days" {
 variable "log_analytics_daily_quota_gb" {
   type        = number
   description = "Log Analytics workspace daily ingestion quota in GiB, or -1 for unlimited."
-  default     = 1
+  default     = 10
 
   validation {
     condition     = var.log_analytics_daily_quota_gb == -1 || var.log_analytics_daily_quota_gb > 0

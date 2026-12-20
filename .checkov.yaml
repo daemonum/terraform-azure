@@ -10,4 +10,16 @@ compact: true
 download-external-modules: false
 
 # Every skipped check must be listed under skip-check with a reason in a comment.
-skip-check: []
+skip-check:
+  # Demo cluster uses the Free SKU tier to keep cost down; sku_tier variable allows Standard.
+  - CKV_AZURE_170
+  # GitHub-hosted runners cannot reach a private API server; Entra ID only login, local accounts disabled and an optional API server IP allow list compensate. Roadmap.
+  - CKV_AZURE_115
+  # Disks use Azure platform-managed encryption at rest; customer-managed keys add a key, a disk encryption set and extra permissions. Roadmap.
+  - CKV_AZURE_117
+  # Single small node pool keeps cost down; a separate user pool would add nodes. Roadmap.
+  - CKV_AZURE_232
+  # Default VM size lacks enough local storage for an ephemeral OS disk.
+  - CKV_AZURE_226
+  # Needs a subscription-level feature registration outside this repo. Roadmap.
+  - CKV_AZURE_227

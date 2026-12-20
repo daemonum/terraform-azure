@@ -1,4 +1,5 @@
 resource "azurerm_kubernetes_cluster" "this" {
+  #checkov:skip=CKV_AZURE_168: max_pods is validated to be at least 50; Checkov cannot resolve max_pods inside a module input object and falls back to 30.
   name                              = var.name
   location                          = var.location
   resource_group_name               = var.resource_group_name

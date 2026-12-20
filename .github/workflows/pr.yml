@@ -54,9 +54,12 @@ jobs:
             terraform -chdir="${module}" validate
           done
 
-      # Lint Terraform with the repo's .tflint.hcl ruleset. Use an absolute path because
+      # Lint Terraform with the repo's .tflint.hcl ruleset. GITHUB_TOKEN authenticates the
+      # plugin download to avoid shared-runner rate limits. Use an absolute path because
       # --recursive resolves a relative --config inside each module directory.
       - name: TFLint
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           tflint --init --config="${GITHUB_WORKSPACE}/.tflint.hcl"

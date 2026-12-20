@@ -22,7 +22,7 @@ deployed to an Azure subscription.
 | Monitoring and alerts | Log Analytics workspace (PerGB2018, 30-day retention), diagnostic settings for AKS and Key Vault, an email action group and a node CPU above 80% metric alert. |
 | Remote state | Azure Storage backend with Entra ID authentication (`use_azuread_auth = true`) and separate state keys for dev and prod. |
 | PR checks | Pull requests run Terraform fmt, validate both environments, TFLint with the repo ruleset, Checkov, terraform-docs drift checks and actionlint using tools pinned in `mise.toml`. |
-| Deploy workflow | Pushes to `main` (dev) or a manual dispatch (dev/prod) run an OIDC-authenticated Terraform plan, then wait for GitHub environment approval before applying the saved plan. Not run yet; nothing is deployed. |
+| Deploy workflow | Pushes to `main` (dev) or a manual dispatch (dev/prod) run an OIDC-authenticated Terraform plan, then wait for GitHub environment approval before applying the encrypted saved plan. Not run yet; nothing is deployed. |
 
 ## Architecture
 
@@ -123,12 +123,12 @@ Key Vault endpoint in every environment.
   | Azure Kubernetes Service RBAC Cluster Admin | AKS cluster | Operator object ID from `cluster_admin_object_id` | Grants the operator Kubernetes admin access through Azure RBAC, not local accounts. |
   | Key Vault Secrets User | Key Vault | AKS Key Vault secrets provider identity | Lets the cluster's secrets store provider read secrets from the vault. |
 
-  The deployment identity holds the built-in `Contributor` role on the subscription plus
-  the built-in `Role Based Access Control Administrator` role with an Azure ABAC
-  condition that lets it assign or remove only these three roles, so it never holds
-  `Owner` or `User Access Administrator`. This identity, its GitHub federated
-  credentials and the state storage are currently set up manually; bootstrap as code is
-  on the roadmap.
+  The deployment identity, the user-assigned managed identity `id-daemonum-github`, holds
+  the built-in `Contributor` role on the subscription plus the built-in
+  `Role Based Access Control Administrator` role with an Azure ABAC condition that lets it
+  assign or remove only these three roles, so it never holds `Owner` or
+  `User Access Administrator`. This identity, its GitHub federated credentials and the
+  state storage are currently set up manually; bootstrap as code is on the roadmap.
 - **Private Key Vault.** Public network access is disabled with a deny-by-default
   firewall, and the vault is reachable only through a private endpoint in the
   `private_endpoints` subnet and a linked `privatelink.vaultcore.azure.net` private DNS
@@ -154,19 +154,31 @@ Key Vault endpoint in every environment.
 Bootstrap as code is on the roadmap, so the deployment identity and state storage are
 currently created by hand:
 
-- A Microsoft Entra ID application (service principal) holding the built-in `Contributor`
-  role on the subscription and `Role Based Access Control Administrator` conditioned to the
-  three roles above, plus `Storage Blob Data Contributor` on the `tfstate` container.
-- GitHub repository variables: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`,
-  `AZURE_SUBSCRIPTION_ID`, `ALERT_EMAIL` and `CLUSTER_ADMIN_OBJECT_ID`.
+- The user-assigned managed identity `id-daemonum-github`, holding the built-in
+  `Contributor` role on the subscription and `Role Based Access Control Administrator`
+  conditioned to the three roles above, plus `Storage Blob Data Contributor` on the
+  `tfstate` container. There is no app registration; `AZURE_CLIENT_ID` is this identity's
+  client ID.
+- GitHub repository secrets: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`,
+  `AZURE_SUBSCRIPTION_ID`, `ALERT_EMAIL`, `CLUSTER_ADMIN_OBJECT_ID` and
+  `TF_PLAN_PASSPHRASE`. `TF_PLAN_PASSPHRASE` is a long random value generated straight
+  into GitHub (for example with `gh secret set`) and never needs to be known by a person;
+  the deploy workflow uses it to encrypt the saved plan artifact.
 - Required reviewers on the `dev` and `prod` GitHub environments; the deploy workflow's apply
   job targets the chosen environment and waits for approval.
-- Federated credentials on the deployment identity:
-  - one per GitHub environment (`dev`, `prod`; entity **Environment**) with subject
-    `repo:daemonum/terraform-azure:environment:<env>`, used by the apply job;
-  - `github-main` (entity **Branch**, branch `main`) with subject
-    `repo:daemonum/terraform-azure:ref:refs/heads/main`, used by the plan job, which has no
-    GitHub environment so it does not need approval.
+- Federated credentials on `id-daemonum-github`. This repository uses GitHub immutable OIDC
+  subjects, so the issuer prefix is `repo:daemonum@91997921/terraform-azure@1503708657` and
+  the subjects are:
+  - plan (`github-main`, entity **Branch**, branch `main`):
+    `repo:daemonum@91997921/terraform-azure@1503708657:ref:refs/heads/main`, used by the
+    plan job, which has no GitHub environment so it does not need approval;
+  - apply (entity **Environment**, one credential each for `dev` and `prod`):
+    `repo:daemonum@91997921/terraform-azure@1503708657:environment:dev` and
+    `repo:daemonum@91997921/terraform-azure@1503708657:environment:prod`, used by the apply
+    job.
+  When adding a federated credential in the Azure portal, the portal fills the subject in
+  from the selected scenario. Verify the actual customization with
+  `gh api repos/daemonum/terraform-azure/actions/oidc/customization/sub`.
 
 ## CI
 
@@ -186,31 +198,42 @@ persisting credentials and installs the tool versions pinned in `mise.toml`, the
 Checkout, mise and tool setup actions are pinned to commit SHAs.
 
 `.github/workflows/deploy.yml` runs on pushes to `main` that touch `environments/**`,
-`modules/**` or the workflow file (deploying `dev`), and on `workflow_dispatch` with an
-`environment` choice of `dev` or `prod`; dispatch runs are allowed only on `main`. It has
-`contents: read` at workflow level, and each job adds `id-token: write` for OIDC. Runs are
-serialized per environment (`deploy-<env>`, no cancellation) and both jobs have timeouts.
+`modules/**`, `mise.toml` or the workflow file (deploying `dev`), and on `workflow_dispatch`
+with an `environment` choice of `dev` or `prod`; dispatch runs are allowed only on `main`.
+It has `contents: read` at workflow level, and each job adds `id-token: write` for OIDC.
+Both jobs install only Terraform from `mise.toml` with the mise action cache disabled and
+run `terraform init -input=false -lockfile=readonly`. Runs for the same environment are
+serialized in the `deploy-<env>` concurrency group and an in-progress run is never
+cancelled, but GitHub keeps only one pending run per group, so a newer queued run replaces
+an older queued one. Both jobs have timeouts.
 
 1. The `plan` job has no GitHub environment, so it starts without approval. It uses
    Terraform's native OIDC authentication (`ARM_USE_OIDC=true`, `ARM_CLIENT_ID`,
-   `ARM_TENANT_ID`, `ARM_SUBSCRIPTION_ID` from repository variables; no `azure/login`), sets
-   `TF_VAR_alert_email` and `TF_VAR_cluster_admin_object_id` from repository variables, runs
-   `terraform init -input=false` then `plan -input=false -detailed-exitcode -out=tfplan`,
-   and records `has_changes` from the exit code (0 none, 2 changes, other error).
-   `alert_email` and `cluster_admin_object_id` are marked sensitive in both environments so
-   Terraform redacts them from plan output; the workflow never echoes variables or writes the
-   plan to the job summary.
-2. The saved plan and the environment's `.terraform.lock.hcl` are uploaded as the
-   `tfplan-<env>` artifact with `retention-days: 1` (hidden files included for the lock file).
+   `ARM_TENANT_ID`, `ARM_SUBSCRIPTION_ID` from repository secrets; no `azure/login`), sets
+   `TF_VAR_alert_email` and `TF_VAR_cluster_admin_object_id` from repository secrets, runs
+   `terraform init -input=false -lockfile=readonly` then
+   `plan -input=false -detailed-exitcode -out=tfplan`, and records `has_changes` from the
+   exit code (0 none, 2 changes, other error). When `has_changes` is true, it encrypts the
+   saved plan to `tfplan.enc` with `openssl enc -aes-256-cbc -pbkdf2` using
+   `TF_PLAN_PASSPHRASE` as an environment variable (failing clearly if the secret is
+   empty) and deletes the plaintext `tfplan`. `alert_email` and
+   `cluster_admin_object_id` are marked sensitive in both environments so Terraform
+   redacts them from plan output; the workflow never echoes variables or writes the plan
+   to the job summary.
+2. The encrypted plan `tfplan.enc` and the environment's `.terraform.lock.hcl` are uploaded
+   as the `tfplan-<env>` artifact only when `has_changes` is true, with `retention-days: 1`
+   (hidden files included for the lock file). The plaintext plan is never uploaded. Because
+   the artifact expires after one day, an approval must happen within that window.
 3. The `apply` job needs `plan`, runs only when `has_changes` is true, and targets the GitHub
    environment `dev` or `prod` (the approval gate and the `environment:<env>` federated
-   credential subject). It downloads the artifact, runs `terraform init -input=false` and
-   applies exactly the saved plan with `terraform apply -input=false tfplan`.
+   credential subject). It downloads the artifact, decrypts `tfplan.enc` to `tfplan` using
+   `TF_PLAN_PASSPHRASE` (failing clearly if the secret is empty), runs
+   `terraform init -input=false -lockfile=readonly` and applies exactly the saved plan with
+   `terraform apply -input=false tfplan`.
 
-Because this repository is public, anyone with read access can view workflow logs and
-download workflow artifacts; a saved Terraform plan contains variable values in cleartext
-even where the CLI output redacts them, so the plan artifact is short-lived but still
-sensitive. Nothing in the deploy workflow has been run against Azure yet.
+The saved plan is encrypted before upload, so the artifact contains only ciphertext and
+the lock file, and the plaintext plan exists only on the ephemeral runner. Nothing in the
+deploy workflow has been run against Azure yet.
 
 ## Design decisions
 
@@ -268,6 +291,12 @@ SKU tier avoids the cluster uptime SLA charge but not node or log costs. Plan a 
 test deployment and then run `terraform destroy`; in dev, purge protection is off so the
 vault can be deleted and recreated, while prod's purge protection keeps a soft-deleted
 vault recoverable for the retention period.
+
+## Known limitations
+
+- The plan and apply jobs share one deployment identity (`id-daemonum-github`) with write
+  access to the subscription, so the plan job could change Azure without waiting for
+  approval. A separate read-only identity for the plan job is on the roadmap.
 
 ## Status and roadmap
 

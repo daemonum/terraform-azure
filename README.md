@@ -22,6 +22,7 @@ deployed to an Azure subscription.
 | Monitoring and alerts | Log Analytics workspace (PerGB2018, 30-day retention), diagnostic settings for AKS and Key Vault, an email action group and a node CPU above 80% metric alert. |
 | Remote state | Azure Storage backend with Entra ID authentication (`use_azuread_auth = true`) and separate state keys for dev and prod. |
 | PR checks | Pull requests run Terraform fmt, validate both environments, TFLint with the repo ruleset, Checkov, terraform-docs drift checks and actionlint using tools pinned in `mise.toml`. |
+| Deploy workflow | Pushes to `main` (dev) or a manual dispatch (dev/prod) run an OIDC-authenticated Terraform plan, then wait for GitHub environment approval before applying the saved plan. Not run yet; nothing is deployed. |
 
 ## Architecture
 
@@ -67,6 +68,7 @@ flowchart TB
 ```
 .
 ├── .github/workflows/pr.yml      # pull request checks
+├── .github/workflows/deploy.yml  # OIDC plan and approval-gated apply
 ├── .checkov.yaml                 # Checkov frameworks and justified skips
 ├── .terraform-docs.yml           # terraform-docs formatter and injection config
 ├── .tflint.hcl                   # Terraform and AzureRM lint rules
@@ -147,6 +149,25 @@ Key Vault endpoint in every environment.
   only the first). TFLint's `prevent_destroy` rule is disabled so test environments stay
   destroyable.
 
+## Manual setup
+
+Bootstrap as code is on the roadmap, so the deployment identity and state storage are
+currently created by hand:
+
+- A Microsoft Entra ID application (service principal) holding the built-in `Contributor`
+  role on the subscription and `Role Based Access Control Administrator` conditioned to the
+  three roles above, plus `Storage Blob Data Contributor` on the `tfstate` container.
+- GitHub repository variables: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`,
+  `AZURE_SUBSCRIPTION_ID`, `ALERT_EMAIL` and `CLUSTER_ADMIN_OBJECT_ID`.
+- Required reviewers on the `dev` and `prod` GitHub environments; the deploy workflow's apply
+  job targets the chosen environment and waits for approval.
+- Federated credentials on the deployment identity:
+  - one per GitHub environment (`dev`, `prod`; entity **Environment**) with subject
+    `repo:daemonum/terraform-azure:environment:<env>`, used by the apply job;
+  - `github-main` (entity **Branch**, branch `main`) with subject
+    `repo:daemonum/terraform-azure:ref:refs/heads/main`, used by the plan job, which has no
+    GitHub environment so it does not need approval.
+
 ## CI
 
 `.github/workflows/pr.yml` runs on every pull request with read-only contents and
@@ -163,6 +184,33 @@ persisting credentials and installs the tool versions pinned in `mise.toml`, the
 6. `actionlint` on the workflows
 
 Checkout, mise and tool setup actions are pinned to commit SHAs.
+
+`.github/workflows/deploy.yml` runs on pushes to `main` that touch `environments/**`,
+`modules/**` or the workflow file (deploying `dev`), and on `workflow_dispatch` with an
+`environment` choice of `dev` or `prod`; dispatch runs are allowed only on `main`. It has
+`contents: read` at workflow level, and each job adds `id-token: write` for OIDC. Runs are
+serialized per environment (`deploy-<env>`, no cancellation) and both jobs have timeouts.
+
+1. The `plan` job has no GitHub environment, so it starts without approval. It uses
+   Terraform's native OIDC authentication (`ARM_USE_OIDC=true`, `ARM_CLIENT_ID`,
+   `ARM_TENANT_ID`, `ARM_SUBSCRIPTION_ID` from repository variables; no `azure/login`), sets
+   `TF_VAR_alert_email` and `TF_VAR_cluster_admin_object_id` from repository variables, runs
+   `terraform init -input=false` then `plan -input=false -detailed-exitcode -out=tfplan`,
+   and records `has_changes` from the exit code (0 none, 2 changes, other error).
+   `alert_email` and `cluster_admin_object_id` are marked sensitive in both environments so
+   Terraform redacts them from plan output; the workflow never echoes variables or writes the
+   plan to the job summary.
+2. The saved plan and the environment's `.terraform.lock.hcl` are uploaded as the
+   `tfplan-<env>` artifact with `retention-days: 1` (hidden files included for the lock file).
+3. The `apply` job needs `plan`, runs only when `has_changes` is true, and targets the GitHub
+   environment `dev` or `prod` (the approval gate and the `environment:<env>` federated
+   credential subject). It downloads the artifact, runs `terraform init -input=false` and
+   applies exactly the saved plan with `terraform apply -input=false tfplan`.
+
+Because this repository is public, anyone with read access can view workflow logs and
+download workflow artifacts; a saved Terraform plan contains variable values in cleartext
+even where the CLI output redacts them, so the plan artifact is short-lived but still
+sensitive. Nothing in the deploy workflow has been run against Azure yet.
 
 ## Design decisions
 
@@ -223,20 +271,20 @@ vault recoverable for the retention period.
 
 ## Status and roadmap
 
-**Built:** the four Terraform modules, the `dev` and `prod` environments, and the
+**Built:** the four Terraform modules, the `dev` and `prod` environments, the
 pull-request checks workflow with lint, validation, security scan, documentation and
-workflow linting.
+workflow linting, and the deploy workflow (OIDC plan, GitHub environment approval gate and
+apply of the saved plan). The deploy workflow has not been run yet.
 
 **Not yet:**
 
-- No deployment workflow (OIDC login to Azure with an approval gate).
+- Nothing has been deployed to Azure yet.
 - No scheduled drift detection.
 - No PowerShell post-deploy verification script (`mise.toml` pins PowerShell for it, but
   no script exists yet).
 - No bootstrap configuration as code yet (remote state storage, deploy identity with its
-  GitHub federated credentials and its conditioned role assignments); they are currently
-  set up manually.
-- Nothing has been deployed to Azure yet.
+  GitHub federated credentials, including `github-main` for the plan job, and its
+  conditioned role assignments); they are currently set up manually.
 
 **Future:** a private AKS cluster (with the self-hosted runner or VPN it requires) and a
 custom least-privilege subnet role to replace Network Contributor for the AKS control

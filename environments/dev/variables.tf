@@ -1,6 +1,7 @@
 variable "alert_email" {
   type        = string
   description = "Email address notified by the monitoring action group."
+  sensitive   = true
 
   validation {
     condition     = can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.alert_email))
@@ -11,6 +12,7 @@ variable "alert_email" {
 variable "cluster_admin_object_id" {
   type        = string
   description = "Microsoft Entra object ID granted Azure Kubernetes Service RBAC Cluster Admin on the AKS cluster."
+  sensitive   = true
 
   validation {
     condition     = can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.cluster_admin_object_id))

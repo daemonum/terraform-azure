@@ -23,3 +23,7 @@ skip-check:
   - CKV_AZURE_226
   # Needs a subscription-level feature registration outside this repo. Roadmap.
   - CKV_AZURE_227
+  # False positive in the graph check for for_each subnets: the network module associates an NSG with every subnet that defines one, but Checkov only links the first of two for_each associations.
+  - CKV2_AZURE_31
+  # The AKS module defaults to and each root passes max_pods = 110; Checkov cannot resolve max_pods inside an object passed to a module input and falls back to 30.
+  - CKV_AZURE_168

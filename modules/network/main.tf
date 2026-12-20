@@ -1,119 +1,60 @@
+locals {
+  nsgs = { for key, subnet in var.subnets : key => subnet.nsg if subnet.nsg != null }
+  nsg_rules = {
+    for rule in flatten([
+      for subnet_key, nsg in local.nsgs : [
+        for rule in nsg.rules : merge(rule, { subnet_key = subnet_key })
+      ]
+    ]) : "${rule.subnet_key}/${rule.name}" => rule
+  }
+}
+
 resource "azurerm_virtual_network" "this" {
-  name                = "vnet-${var.name_prefix}"
+  name                = var.name
   location            = var.location
   resource_group_name = var.resource_group_name
   address_space       = var.address_space
   tags                = var.tags
 }
 
-resource "azurerm_subnet" "aks_nodes" {
-  name                 = "snet-${var.name_prefix}-aks-nodes"
-  resource_group_name  = var.resource_group_name
-  virtual_network_name = azurerm_virtual_network.this.name
-  address_prefixes     = [var.aks_nodes_subnet_prefix]
-}
+resource "azurerm_subnet" "this" {
+  for_each = var.subnets
 
-# Network policies make NSGs apply to private endpoints.
-resource "azurerm_subnet" "private_endpoints" {
-  name                              = "snet-${var.name_prefix}-private-endpoints"
+  name                              = each.value.name
   resource_group_name               = var.resource_group_name
   virtual_network_name              = azurerm_virtual_network.this.name
-  address_prefixes                  = [var.private_endpoints_subnet_prefix]
-  private_endpoint_network_policies = "NetworkSecurityGroupEnabled"
+  address_prefixes                  = each.value.address_prefixes
+  private_endpoint_network_policies = each.value.private_endpoint_network_policies
 }
 
-resource "azurerm_network_security_group" "aks_nodes" {
-  name                = "nsg-${var.name_prefix}-aks-nodes"
+resource "azurerm_network_security_group" "this" {
+  for_each = local.nsgs
+
+  name                = each.value.name
   location            = var.location
   resource_group_name = var.resource_group_name
   tags                = var.tags
 }
 
-resource "azurerm_network_security_group" "private_endpoints" {
-  name                = "nsg-${var.name_prefix}-private-endpoints"
-  location            = var.location
-  resource_group_name = var.resource_group_name
-  tags                = var.tags
-}
+resource "azurerm_network_security_rule" "this" {
+  for_each = local.nsg_rules
 
-# Outbound is not restricted because AKS nodes need egress to control plane and Azure services.
-resource "azurerm_network_security_rule" "aks_nodes_allow_azure_lb" {
-  name                        = "AllowAzureLoadBalancerInbound"
-  priority                    = 1000
-  direction                   = "Inbound"
-  access                      = "Allow"
-  protocol                    = "*"
-  source_port_range           = "*"
-  destination_port_range      = "*"
-  source_address_prefix       = "AzureLoadBalancer"
-  destination_address_prefix  = "*"
+  name                        = each.value.name
+  priority                    = each.value.priority
+  direction                   = each.value.direction
+  access                      = each.value.access
+  protocol                    = each.value.protocol
+  source_port_range           = each.value.source_port_range
+  destination_port_range      = each.value.destination_port_range
+  source_address_prefix       = each.value.source_address_prefix
+  destination_address_prefix  = each.value.destination_address_prefix
   resource_group_name         = var.resource_group_name
-  network_security_group_name = azurerm_network_security_group.aks_nodes.name
+  network_security_group_name = azurerm_network_security_group.this[each.value.subnet_key].name
 }
 
-resource "azurerm_network_security_rule" "aks_nodes_allow_vnet" {
-  name                        = "AllowVirtualNetworkInbound"
-  priority                    = 1010
-  direction                   = "Inbound"
-  access                      = "Allow"
-  protocol                    = "*"
-  source_port_range           = "*"
-  destination_port_range      = "*"
-  source_address_prefix       = "VirtualNetwork"
-  destination_address_prefix  = "*"
-  resource_group_name         = var.resource_group_name
-  network_security_group_name = azurerm_network_security_group.aks_nodes.name
-}
+resource "azurerm_subnet_network_security_group_association" "this" {
+  for_each = local.nsgs
 
-resource "azurerm_network_security_rule" "aks_nodes_deny_all" {
-  name                        = "DenyAllInbound"
-  priority                    = 4096
-  direction                   = "Inbound"
-  access                      = "Deny"
-  protocol                    = "*"
-  source_port_range           = "*"
-  destination_port_range      = "*"
-  source_address_prefix       = "*"
-  destination_address_prefix  = "*"
-  resource_group_name         = var.resource_group_name
-  network_security_group_name = azurerm_network_security_group.aks_nodes.name
-}
-
-# Only TCP 443 from the AKS nodes subnet; deny everything else inbound.
-resource "azurerm_network_security_rule" "private_endpoints_allow_aks_https" {
-  name                        = "AllowAksNodesHttpsInbound"
-  priority                    = 1000
-  direction                   = "Inbound"
-  access                      = "Allow"
-  protocol                    = "Tcp"
-  source_port_range           = "*"
-  destination_port_range      = "443"
-  source_address_prefix       = var.aks_nodes_subnet_prefix
-  destination_address_prefix  = "*"
-  resource_group_name         = var.resource_group_name
-  network_security_group_name = azurerm_network_security_group.private_endpoints.name
-}
-
-resource "azurerm_network_security_rule" "private_endpoints_deny_all" {
-  name                        = "DenyAllInbound"
-  priority                    = 4096
-  direction                   = "Inbound"
-  access                      = "Deny"
-  protocol                    = "*"
-  source_port_range           = "*"
-  destination_port_range      = "*"
-  source_address_prefix       = "*"
-  destination_address_prefix  = "*"
-  resource_group_name         = var.resource_group_name
-  network_security_group_name = azurerm_network_security_group.private_endpoints.name
-}
-
-resource "azurerm_subnet_network_security_group_association" "aks_nodes" {
-  subnet_id                 = azurerm_subnet.aks_nodes.id
-  network_security_group_id = azurerm_network_security_group.aks_nodes.id
-}
-
-resource "azurerm_subnet_network_security_group_association" "private_endpoints" {
-  subnet_id                 = azurerm_subnet.private_endpoints.id
-  network_security_group_id = azurerm_network_security_group.private_endpoints.id
+  subnet_id                 = azurerm_subnet.this[each.key].id
+  network_security_group_id = azurerm_network_security_group.this[each.key].id
 }

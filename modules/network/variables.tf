@@ -1,11 +1,6 @@
-variable "name_prefix" {
+variable "name" {
   type        = string
-  description = "Prefix for network resource names."
-
-  validation {
-    condition     = can(regex("^[a-z0-9-]{3,24}$", var.name_prefix))
-    error_message = "name_prefix must be 3 to 24 characters of lowercase letters, digits and hyphens."
-  }
+  description = "Virtual network name."
 }
 
 variable "location" {
@@ -28,23 +23,50 @@ variable "address_space" {
   }
 }
 
-variable "aks_nodes_subnet_prefix" {
-  type        = string
-  description = "AKS nodes subnet CIDR."
+variable "subnets" {
+  type = map(object({
+    name                              = string
+    address_prefixes                  = list(string)
+    private_endpoint_network_policies = optional(string, "Disabled")
+    nsg = optional(object({
+      name = string
+      rules = optional(list(object({
+        name                       = string
+        priority                   = number
+        direction                  = string
+        access                     = string
+        protocol                   = string
+        source_port_range          = optional(string, "*")
+        destination_port_range     = optional(string, "*")
+        source_address_prefix      = string
+        destination_address_prefix = optional(string, "*")
+      })), [])
+    }), null)
+  }))
+  description = "Map of static subnet keys to subnet definitions and optional NSGs."
 
   validation {
-    condition     = can(cidrhost(var.aks_nodes_subnet_prefix, 0))
-    error_message = "aks_nodes_subnet_prefix must be a valid CIDR block."
+    condition = alltrue([
+      for subnet in values(var.subnets) :
+      length(subnet.address_prefixes) > 0 &&
+      alltrue([for cidr in subnet.address_prefixes : can(cidrhost(cidr, 0))]) &&
+      contains(["Disabled", "Enabled", "NetworkSecurityGroupEnabled", "RouteTableEnabled"], subnet.private_endpoint_network_policies)
+    ])
+    error_message = "Each subnet must have at least one valid CIDR block and a valid private_endpoint_network_policies value."
   }
-}
-
-variable "private_endpoints_subnet_prefix" {
-  type        = string
-  description = "Private endpoints subnet CIDR."
 
   validation {
-    condition     = can(cidrhost(var.private_endpoints_subnet_prefix, 0))
-    error_message = "private_endpoints_subnet_prefix must be a valid CIDR block."
+    condition = alltrue([
+      for rule in flatten([
+        for subnet in values(var.subnets) :
+        subnet.nsg == null ? [] : subnet.nsg.rules
+      ]) :
+      rule.priority >= 100 && rule.priority <= 4096 && floor(rule.priority) == rule.priority &&
+      contains(["Inbound", "Outbound"], rule.direction) &&
+      contains(["Allow", "Deny"], rule.access) &&
+      contains(["Tcp", "Udp", "Icmp", "Esp", "Ah", "*"], rule.protocol)
+    ])
+    error_message = "NSG rules must use an integer priority between 100 and 4096, direction Inbound or Outbound, access Allow or Deny, and a valid protocol."
   }
 }
 

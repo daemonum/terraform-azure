@@ -1,18 +1,67 @@
 # Network module
 
-Creates a virtual network with separate AKS nodes and private endpoints subnets, each with its own NSG. Private endpoints accept only TCP 443 from the AKS nodes subnet; AKS nodes are not restricted outbound because they need egress.
+Creates a virtual network with caller-defined subnets. Each subnet can attach an NSG built from caller-defined rules; subnets without an NSG block get none.
 
 ```hcl
 module "network" {
   source = "./modules/network"
 
-  name_prefix                     = "daemonum-dev-wus"
-  location                        = "westus"
-  resource_group_name             = "rg-daemonum-dev-wus"
-  address_space                   = ["10.20.0.0/16"]
-  aks_nodes_subnet_prefix         = "10.20.1.0/24"
-  private_endpoints_subnet_prefix = "10.20.2.0/24"
-  tags                            = { environment = "dev" }
+  name                = "vnet-daemonum-dev-wus"
+  location            = "westus"
+  resource_group_name = "rg-daemonum-dev-wus"
+  address_space       = ["10.20.0.0/16"]
+  tags                = { environment = "dev" }
+
+  subnets = {
+    aks_nodes = {
+      name             = "snet-daemonum-dev-wus-aks-nodes"
+      address_prefixes = ["10.20.1.0/24"]
+      nsg = {
+        name = "nsg-daemonum-dev-wus-aks-nodes"
+        rules = [
+          {
+            name                      = "AllowAzureLoadBalancerInbound"
+            priority                  = 1000
+            direction                 = "Inbound"
+            access                    = "Allow"
+            protocol                  = "*"
+            source_address_prefix     = "AzureLoadBalancer"
+            destination_address_prefix = "*"
+          },
+          {
+            name                      = "DenyAllInbound"
+            priority                  = 4096
+            direction                 = "Inbound"
+            access                    = "Deny"
+            protocol                  = "*"
+            source_address_prefix     = "*"
+            destination_address_prefix = "*"
+          },
+        ]
+      }
+    }
+
+    private_endpoints = {
+      name                              = "snet-daemonum-dev-wus-private-endpoints"
+      address_prefixes                  = ["10.20.2.0/24"]
+      private_endpoint_network_policies = "NetworkSecurityGroupEnabled"
+      nsg = {
+        name = "nsg-daemonum-dev-wus-private-endpoints"
+        rules = [
+          {
+            name                      = "AllowAksNodesHttpsInbound"
+            priority                  = 1000
+            direction                 = "Inbound"
+            access                    = "Allow"
+            protocol                  = "Tcp"
+            destination_port_range    = "443"
+            source_address_prefix     = "10.20.1.0/24"
+            destination_address_prefix = "*"
+          },
+        ]
+      }
+    }
+  }
 }
 ```
 
@@ -28,7 +77,7 @@ module "network" {
 
 | Name | Version |
 | ---- | ------- |
-| <a name="provider_azurerm"></a> [azurerm](#provider\_azurerm) | >= 5.16.0, < 6.0.0 |
+| <a name="provider_azurerm"></a> [azurerm](#provider\_azurerm) | 5.16.0 |
 
 ## Modules
 
@@ -38,17 +87,10 @@ No modules.
 
 | Name | Type |
 | ---- | ---- |
-| [azurerm_network_security_group.aks_nodes](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/network_security_group) | resource |
-| [azurerm_network_security_group.private_endpoints](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/network_security_group) | resource |
-| [azurerm_network_security_rule.aks_nodes_allow_azure_lb](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/network_security_rule) | resource |
-| [azurerm_network_security_rule.aks_nodes_allow_vnet](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/network_security_rule) | resource |
-| [azurerm_network_security_rule.aks_nodes_deny_all](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/network_security_rule) | resource |
-| [azurerm_network_security_rule.private_endpoints_allow_aks_https](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/network_security_rule) | resource |
-| [azurerm_network_security_rule.private_endpoints_deny_all](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/network_security_rule) | resource |
-| [azurerm_subnet.aks_nodes](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/subnet) | resource |
-| [azurerm_subnet.private_endpoints](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/subnet) | resource |
-| [azurerm_subnet_network_security_group_association.aks_nodes](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/subnet_network_security_group_association) | resource |
-| [azurerm_subnet_network_security_group_association.private_endpoints](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/subnet_network_security_group_association) | resource |
+| [azurerm_network_security_group.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/network_security_group) | resource |
+| [azurerm_network_security_rule.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/network_security_rule) | resource |
+| [azurerm_subnet.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/subnet) | resource |
+| [azurerm_subnet_network_security_group_association.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/subnet_network_security_group_association) | resource |
 | [azurerm_virtual_network.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/virtual_network) | resource |
 
 ## Inputs
@@ -56,21 +98,18 @@ No modules.
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_address_space"></a> [address\_space](#input\_address\_space) | Virtual network CIDR blocks. | `list(string)` | n/a | yes |
-| <a name="input_aks_nodes_subnet_prefix"></a> [aks\_nodes\_subnet\_prefix](#input\_aks\_nodes\_subnet\_prefix) | AKS nodes subnet CIDR. | `string` | n/a | yes |
 | <a name="input_location"></a> [location](#input\_location) | Azure region for network resources. | `string` | n/a | yes |
-| <a name="input_name_prefix"></a> [name\_prefix](#input\_name\_prefix) | Prefix for network resource names. | `string` | n/a | yes |
-| <a name="input_private_endpoints_subnet_prefix"></a> [private\_endpoints\_subnet\_prefix](#input\_private\_endpoints\_subnet\_prefix) | Private endpoints subnet CIDR. | `string` | n/a | yes |
+| <a name="input_name"></a> [name](#input\_name) | Virtual network name. | `string` | n/a | yes |
 | <a name="input_resource_group_name"></a> [resource\_group\_name](#input\_resource\_group\_name) | Resource group for network resources. | `string` | n/a | yes |
+| <a name="input_subnets"></a> [subnets](#input\_subnets) | Map of static subnet keys to subnet definitions and optional NSGs. | <pre>map(object({<br/>    name                              = string<br/>    address_prefixes                  = list(string)<br/>    private_endpoint_network_policies = optional(string, "Disabled")<br/>    nsg = optional(object({<br/>      name = string<br/>      rules = optional(list(object({<br/>        name                       = string<br/>        priority                   = number<br/>        direction                  = string<br/>        access                     = string<br/>        protocol                   = string<br/>        source_port_range          = optional(string, "*")<br/>        destination_port_range     = optional(string, "*")<br/>        source_address_prefix      = string<br/>        destination_address_prefix = optional(string, "*")<br/>      })), [])<br/>    }), null)<br/>  }))</pre> | n/a | yes |
 | <a name="input_tags"></a> [tags](#input\_tags) | Tags applied to supported resources. | `map(string)` | `{}` | no |
 
 ## Outputs
 
 | Name | Description |
 | ---- | ----------- |
-| <a name="output_aks_nodes_nsg_id"></a> [aks\_nodes\_nsg\_id](#output\_aks\_nodes\_nsg\_id) | AKS nodes NSG ID. |
-| <a name="output_aks_nodes_subnet_id"></a> [aks\_nodes\_subnet\_id](#output\_aks\_nodes\_subnet\_id) | AKS nodes subnet ID. |
-| <a name="output_private_endpoints_nsg_id"></a> [private\_endpoints\_nsg\_id](#output\_private\_endpoints\_nsg\_id) | Private endpoints NSG ID. |
-| <a name="output_private_endpoints_subnet_id"></a> [private\_endpoints\_subnet\_id](#output\_private\_endpoints\_subnet\_id) | Private endpoints subnet ID. |
+| <a name="output_nsg_ids"></a> [nsg\_ids](#output\_nsg\_ids) | Map of subnet keys to NSG IDs for subnets with an NSG. |
+| <a name="output_subnet_ids"></a> [subnet\_ids](#output\_subnet\_ids) | Map of subnet keys to subnet IDs. |
 | <a name="output_vnet_id"></a> [vnet\_id](#output\_vnet\_id) | Virtual network ID. |
 | <a name="output_vnet_name"></a> [vnet\_name](#output\_vnet\_name) | Virtual network name. |
 <!-- END_TF_DOCS -->

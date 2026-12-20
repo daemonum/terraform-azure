@@ -7,6 +7,7 @@ on:
     paths:
       - environments/**
       - modules/**
+      - mise.toml
       - .github/workflows/deploy.yml
   workflow_dispatch:
     inputs:
@@ -50,14 +51,17 @@ jobs:
         with:
           persist-credentials: false
 
-      # Install the tools pinned in mise.toml.
+      # Install only Terraform from mise.toml, without the tool cache.
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: terraform
+          cache: false
 
       # Native Terraform OIDC: the backend uses ARM_USE_OIDC and the GitHub token env vars.
       - name: Terraform init
         run: |
           set -euo pipefail
-          terraform -chdir="environments/${ENVIRONMENT}" init -input=false
+          terraform -chdir="environments/${ENVIRONMENT}" init -input=false -lockfile=readonly
 
       - name: Terraform plan
         id: plan
@@ -88,6 +92,7 @@ jobs:
 
       # Upload only the encrypted plan and the lock file, with one-day retention.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.plan.outputs.has_changes == 'true'
         with:
           name: tfplan-${{ env.ENVIRONMENT }}
           path: |
@@ -119,8 +124,11 @@ jobs:
         with:
           persist-credentials: false
 
-      # Install the tools pinned in mise.toml.
+      # Install only Terraform from mise.toml, without the tool cache.
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: terraform
+          cache: false
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -142,7 +150,7 @@ jobs:
       - name: Terraform init
         run: |
           set -euo pipefail
-          terraform -chdir="environments/${ENVIRONMENT}" init -input=false
+          terraform -chdir="environments/${ENVIRONMENT}" init -input=false -lockfile=readonly
 
       - name: Terraform apply saved plan
         run: |

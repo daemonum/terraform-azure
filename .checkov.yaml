@@ -27,4 +27,6 @@ skip-check:
   # Every workflow_dispatch input is flagged, but the deploy workflow's required choice input
   # only selects the target environment (dev or prod). It is never used in shell commands
   # beyond a checked directory name, and both jobs require github.ref == refs/heads/main.
+  # Environment branch policies and the federated credential subjects (main branch for plan,
+  # dev/prod environments for apply) also enforce main outside the workflow.
   - CKV_GHA_7

@@ -121,10 +121,12 @@ Key Vault endpoint in every environment.
   | Azure Kubernetes Service RBAC Cluster Admin | AKS cluster | Operator object ID from `cluster_admin_object_id` | Grants the operator Kubernetes admin access through Azure RBAC, not local accounts. |
   | Key Vault Secrets User | Key Vault | AKS Key Vault secrets provider identity | Lets the cluster's secrets store provider read secrets from the vault. |
 
-  The deployment identity is intended to be constrained to assigning only these three
-  roles rather than holding broad `Owner` or `User Access Administrator` permissions at
-  apply time; the bootstrap that creates that identity and custom role definition is
-  not yet in this repository (see Roadmap).
+  The deployment identity holds the built-in `Contributor` role on the subscription plus
+  the built-in `Role Based Access Control Administrator` role with an Azure ABAC
+  condition that lets it assign or remove only these three roles, so it never holds
+  `Owner` or `User Access Administrator`. This identity, its GitHub federated
+  credentials and the state storage are currently set up manually; bootstrap as code is
+  on the roadmap.
 - **Private Key Vault.** Public network access is disabled with a deny-by-default
   firewall, and the vault is reachable only through a private endpoint in the
   `private_endpoints` subnet and a linked `privatelink.vaultcore.azure.net` private DNS
@@ -231,8 +233,9 @@ workflow linting.
 - No scheduled drift detection.
 - No PowerShell post-deploy verification script (`mise.toml` pins PowerShell for it, but
   no script exists yet).
-- No bootstrap configuration as code (remote state storage, deploy identity and custom
-  role); it is currently a manual prerequisite outside this repo.
+- No bootstrap configuration as code yet (remote state storage, deploy identity with its
+  GitHub federated credentials and its conditioned role assignments); they are currently
+  set up manually.
 - Nothing has been deployed to Azure yet.
 
 **Future:** a private AKS cluster (with the self-hosted runner or VPN it requires) and a

@@ -38,11 +38,11 @@ jobs:
       has_changes: ${{ steps.plan.outputs.has_changes }}
     env:
       ARM_USE_OIDC: "true"
-      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
-      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
-      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      TF_VAR_alert_email: ${{ vars.ALERT_EMAIL }}
-      TF_VAR_cluster_admin_object_id: ${{ vars.CLUSTER_ADMIN_OBJECT_ID }}
+      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL }}
+      TF_VAR_cluster_admin_object_id: ${{ secrets.CLUSTER_ADMIN_OBJECT_ID }}
       ENVIRONMENT: ${{ inputs.environment || 'dev' }}
     steps:
       # Check out without persisting the token in git config.
@@ -95,9 +95,9 @@ jobs:
       contents: read
     env:
       ARM_USE_OIDC: "true"
-      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
-      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
-      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       ENVIRONMENT: ${{ inputs.environment || 'dev' }}
     steps:
       # Check out without persisting the token in git config.

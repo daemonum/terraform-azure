@@ -1,7 +1,6 @@
-# Inputs for the key vault module: naming, placement, protection, network access and private endpoint.
 variable "name" {
   type        = string
-  description = "Name of the Key Vault. Must be globally unique, 3 to 24 characters, start with a letter, contain only letters, digits and hyphens, have no consecutive hyphens and not end with a hyphen."
+  description = "Key Vault name (3-24 characters, globally unique)."
 
   validation {
     condition     = can(regex("^[A-Za-z][A-Za-z0-9-]{2,23}$", var.name)) && !strcontains(var.name, "--") && !endswith(var.name, "-")
@@ -11,17 +10,17 @@ variable "name" {
 
 variable "location" {
   type        = string
-  description = "Azure region where the Key Vault and optional private endpoint resources are deployed."
+  description = "Azure region for the vault and private endpoint."
 }
 
 variable "resource_group_name" {
   type        = string
-  description = "Name of the resource group that contains the Key Vault and optional private endpoint resources."
+  description = "Resource group for the vault and private endpoint."
 }
 
 variable "tenant_id" {
   type        = string
-  description = "Azure AD tenant GUID used to authenticate requests to the Key Vault."
+  description = "Microsoft Entra tenant ID."
 
   validation {
     condition     = can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.tenant_id))
@@ -42,7 +41,7 @@ variable "sku_name" {
 
 variable "soft_delete_retention_days" {
   type        = number
-  description = "Number of days soft-deleted items are retained (7 to 90)."
+  description = "Soft-delete retention in days (7-90)."
   default     = 7
 
   validation {
@@ -53,19 +52,19 @@ variable "soft_delete_retention_days" {
 
 variable "purge_protection_enabled" {
   type        = bool
-  description = "Enable purge protection so soft-deleted vaults cannot be purged before retention expires. Development environments may set false so destroy and recreate is not blocked."
+  description = "Block purging soft-deleted vaults; set false in dev so destroy and recreate is not blocked."
   default     = true
 }
 
 variable "public_network_access_enabled" {
   type        = bool
-  description = "Allow public network access to the Key Vault. Keep false when using a private endpoint."
+  description = "Allow public network access; keep false with a private endpoint."
   default     = false
 }
 
 variable "allowed_ip_ranges" {
   type        = list(string)
-  description = "CIDR blocks allowed through the Key Vault firewall when public network access is enabled."
+  description = "Firewall-allowed CIDR blocks when public access is enabled."
   default     = []
 
   validation {
@@ -76,13 +75,13 @@ variable "allowed_ip_ranges" {
 
 variable "enable_private_endpoint" {
   type        = bool
-  description = "Create a private endpoint, private DNS zone and virtual network link for the Key Vault."
+  description = "Create a private endpoint, private DNS zone and VNet link."
   default     = false
 }
 
 variable "private_endpoint_subnet_id" {
   type        = string
-  description = "Resource ID of the subnet for the private endpoint; required when enable_private_endpoint is true."
+  description = "Private endpoint subnet ID; required when enable_private_endpoint is true."
   default     = null
 
   validation {
@@ -93,7 +92,7 @@ variable "private_endpoint_subnet_id" {
 
 variable "virtual_network_id" {
   type        = string
-  description = "Resource ID of the virtual network linked to the private DNS zone; required when enable_private_endpoint is true."
+  description = "VNet ID linked to the private DNS zone; required when enable_private_endpoint is true."
   default     = null
 
   validation {
@@ -104,6 +103,6 @@ variable "virtual_network_id" {
 
 variable "tags" {
   type        = map(string)
-  description = "Tags applied to resources that support them."
+  description = "Tags applied to supported resources."
   default     = {}
 }

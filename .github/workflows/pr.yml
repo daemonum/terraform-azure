@@ -29,6 +29,17 @@ jobs:
           set -euo pipefail
           terraform fmt -check -recursive
 
+      # Check module documentation is up to date.
+      - name: Terraform docs
+        run: |
+          set -euo pipefail
+          for dir in modules/*/; do
+            if ! terraform-docs -c .terraform-docs.yml --output-check "$dir"; then
+              echo "Module docs for ${dir} are stale. Run terraform-docs -c .terraform-docs.yml ${dir} and commit the update." >&2
+              exit 1
+            fi
+          done
+
       # Validate bootstrap and each environment root module.
       - name: Terraform validate
         run: |

@@ -1,4 +1,3 @@
-# Pin Terraform and provider versions for this reusable module.
 # Modules must not configure providers; the root module owns provider settings.
 terraform {
   required_version = ">= 1.17.0"

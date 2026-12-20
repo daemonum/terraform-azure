@@ -1,7 +1,6 @@
-# Inputs for the monitoring module: naming, placement, retention, alerting and diagnostics.
 variable "name_prefix" {
   type        = string
-  description = "Prefix used to name the workspace, action group, diagnostic settings and alert."
+  description = "Prefix for resource names."
 
   validation {
     condition     = can(regex("^[a-z0-9-]{3,24}$", var.name_prefix))
@@ -11,17 +10,17 @@ variable "name_prefix" {
 
 variable "location" {
   type        = string
-  description = "Azure region where the monitoring resources are deployed."
+  description = "Azure region for monitoring resources."
 }
 
 variable "resource_group_name" {
   type        = string
-  description = "Name of the resource group that contains the monitoring resources."
+  description = "Resource group for monitoring resources."
 }
 
 variable "retention_in_days" {
   type        = number
-  description = "Log Analytics workspace data retention in days (PerGB2018 allows 30 to 730)."
+  description = "Workspace retention in days (30-730)."
   default     = 30
 
   validation {
@@ -32,7 +31,7 @@ variable "retention_in_days" {
 
 variable "daily_quota_gb" {
   type        = number
-  description = "Daily ingestion quota in GB as a cost guard; set -1 for unlimited."
+  description = "Daily ingestion quota in GB; set -1 for unlimited."
   default     = 1
 
   validation {
@@ -43,7 +42,7 @@ variable "daily_quota_gb" {
 
 variable "alert_email" {
   type        = string
-  description = "Email address that receives alerts from the action group."
+  description = "Email address for action group alerts."
 
   validation {
     condition     = can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.alert_email))
@@ -53,19 +52,19 @@ variable "alert_email" {
 
 variable "diagnostic_targets" {
   type        = map(string)
-  description = "Map of static friendly-name keys to Azure resource IDs that send diagnostics to the workspace. Keys must be static strings because the resource IDs may be unknown until apply."
+  description = "Map of static keys to resource IDs that send diagnostics here; keys must be static because resource IDs may be unknown until apply."
   default     = {}
 }
 
 variable "enable_aks_cpu_alert" {
   type        = bool
-  description = "Create the AKS node CPU metric alert; requires aks_cluster_id to be set."
+  description = "Create the AKS node CPU alert; requires aks_cluster_id."
   default     = false
 }
 
 variable "aks_cluster_id" {
   type        = string
-  description = "Resource ID of the AKS cluster monitored by the node CPU alert; required when enable_aks_cpu_alert is true."
+  description = "AKS cluster ID for the CPU alert; required when enable_aks_cpu_alert is true."
   default     = null
 
   validation {
@@ -87,6 +86,6 @@ variable "aks_cpu_alert_threshold" {
 
 variable "tags" {
   type        = map(string)
-  description = "Tags applied to resources that support them."
+  description = "Tags applied to supported resources."
   default     = {}
 }

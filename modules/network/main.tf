@@ -1,4 +1,3 @@
-# Virtual network that hosts the AKS nodes and private endpoints subnets.
 resource "azurerm_virtual_network" "this" {
   name                = "vnet-${var.name_prefix}"
   location            = var.location
@@ -7,7 +6,6 @@ resource "azurerm_virtual_network" "this" {
   tags                = var.tags
 }
 
-# Subnet for AKS node pool networking.
 resource "azurerm_subnet" "aks_nodes" {
   name                 = "snet-${var.name_prefix}-aks-nodes"
   resource_group_name  = var.resource_group_name
@@ -15,7 +13,7 @@ resource "azurerm_subnet" "aks_nodes" {
   address_prefixes     = [var.aks_nodes_subnet_prefix]
 }
 
-# Subnet for private endpoints; network policies make NSGs apply to private endpoints.
+# Network policies make NSGs apply to private endpoints.
 resource "azurerm_subnet" "private_endpoints" {
   name                              = "snet-${var.name_prefix}-private-endpoints"
   resource_group_name               = var.resource_group_name
@@ -24,7 +22,6 @@ resource "azurerm_subnet" "private_endpoints" {
   private_endpoint_network_policies = "NetworkSecurityGroupEnabled"
 }
 
-# NSG for AKS nodes.
 resource "azurerm_network_security_group" "aks_nodes" {
   name                = "nsg-${var.name_prefix}-aks-nodes"
   location            = var.location
@@ -32,7 +29,6 @@ resource "azurerm_network_security_group" "aks_nodes" {
   tags                = var.tags
 }
 
-# NSG for private endpoints.
 resource "azurerm_network_security_group" "private_endpoints" {
   name                = "nsg-${var.name_prefix}-private-endpoints"
   location            = var.location
@@ -40,7 +36,6 @@ resource "azurerm_network_security_group" "private_endpoints" {
   tags                = var.tags
 }
 
-# AKS nodes NSG rules.
 # Outbound is not restricted because AKS nodes need egress to control plane and Azure services.
 resource "azurerm_network_security_rule" "aks_nodes_allow_azure_lb" {
   name                        = "AllowAzureLoadBalancerInbound"
@@ -84,7 +79,7 @@ resource "azurerm_network_security_rule" "aks_nodes_deny_all" {
   network_security_group_name = azurerm_network_security_group.aks_nodes.name
 }
 
-# Private endpoints NSG rules: only TCP 443 from the AKS nodes subnet, deny everything else inbound.
+# Only TCP 443 from the AKS nodes subnet; deny everything else inbound.
 resource "azurerm_network_security_rule" "private_endpoints_allow_aks_https" {
   name                        = "AllowAksNodesHttpsInbound"
   priority                    = 1000
@@ -113,7 +108,6 @@ resource "azurerm_network_security_rule" "private_endpoints_deny_all" {
   network_security_group_name = azurerm_network_security_group.private_endpoints.name
 }
 
-# Attach each NSG to its subnet.
 resource "azurerm_subnet_network_security_group_association" "aks_nodes" {
   subnet_id                 = azurerm_subnet.aks_nodes.id
   network_security_group_id = azurerm_network_security_group.aks_nodes.id

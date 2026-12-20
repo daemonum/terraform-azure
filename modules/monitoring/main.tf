@@ -1,4 +1,3 @@
-# Log Analytics workspace that receives platform diagnostics and alert telemetry.
 resource "azurerm_log_analytics_workspace" "this" {
   name                = "law-${var.name_prefix}"
   location            = var.location
@@ -9,7 +8,6 @@ resource "azurerm_log_analytics_workspace" "this" {
   tags                = var.tags
 }
 
-# Action group with one email receiver for alert notifications.
 resource "azurerm_monitor_action_group" "this" {
   name                = "ag-${var.name_prefix}"
   location            = var.location
@@ -23,7 +21,7 @@ resource "azurerm_monitor_action_group" "this" {
   }
 }
 
-# Diagnostic settings send logs and all metrics from each target resource to the workspace.
+# Keys must be static because resource IDs may be unknown until apply.
 resource "azurerm_monitor_diagnostic_setting" "this" {
   for_each = var.diagnostic_targets
 
@@ -40,7 +38,7 @@ resource "azurerm_monitor_diagnostic_setting" "this" {
   }
 }
 
-# AKS node CPU alert; the metric name comes from the AKS supported metrics list.
+# Metric name is from the AKS supported metrics list.
 resource "azurerm_monitor_metric_alert" "aks_cpu" {
   count = var.enable_aks_cpu_alert ? 1 : 0
 

@@ -31,15 +31,6 @@ module "network" {
             source_address_prefix      = "AzureLoadBalancer"
             destination_address_prefix = "*"
           },
-          {
-            name                       = "DenyAllInbound"
-            priority                   = 4096
-            direction                  = "Inbound"
-            access                     = "Deny"
-            protocol                   = "*"
-            source_address_prefix      = "*"
-            destination_address_prefix = "*"
-          },
         ]
       }
     }

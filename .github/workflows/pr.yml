@@ -54,12 +54,13 @@ jobs:
             terraform -chdir="${module}" validate
           done
 
-      # Lint Terraform with the repo's .tflint.hcl ruleset.
+      # Lint Terraform with the repo's .tflint.hcl ruleset. Use an absolute path because
+      # --recursive resolves a relative --config inside each module directory.
       - name: TFLint
         run: |
           set -euo pipefail
-          tflint --init --config=.tflint.hcl
-          tflint --recursive --config=.tflint.hcl
+          tflint --init --config="${GITHUB_WORKSPACE}/.tflint.hcl"
+          tflint --recursive --config="${GITHUB_WORKSPACE}/.tflint.hcl"
 
       # Scan Terraform and GitHub Actions files with .checkov.yaml.
       - name: Checkov

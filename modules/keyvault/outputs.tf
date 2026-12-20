@@ -14,11 +14,6 @@ output "key_vault_uri" {
 }
 
 output "private_endpoint_id" {
-  description = "Private endpoint ID, or null when disabled."
-  value       = one(azurerm_private_endpoint.this[*].id)
-}
-
-output "private_dns_zone_id" {
-  description = "Private DNS zone ID, or null when disabled."
-  value       = one(azurerm_private_dns_zone.this[*].id)
+  description = "Private endpoint ID, or null when not configured."
+  value       = try(azurerm_private_endpoint.this["vault"].id, null)
 }

@@ -3,38 +3,40 @@ resource "azurerm_kubernetes_cluster" "this" {
   location                          = var.location
   resource_group_name               = var.resource_group_name
   dns_prefix                        = var.dns_prefix
-  kubernetes_version                = var.kubernetes_version
-  sku_tier                          = var.sku_tier
+  kubernetes_version                = var.settings.kubernetes_version
+  sku_tier                          = var.settings.sku_tier
   local_account_disabled            = true
   role_based_access_control_enabled = true
   oidc_issuer_enabled               = true
   workload_identity_enabled         = true
-  azure_policy_enabled              = true
-  automatic_upgrade_channel         = "patch"
-  node_os_upgrade_channel           = "NodeImage"
+  azure_policy_enabled              = var.settings.azure_policy_enabled
+  automatic_upgrade_channel         = var.settings.automatic_upgrade_channel
+  node_os_upgrade_channel           = var.settings.node_os_upgrade_channel
   tags                              = var.tags
 
+  # A user-assigned identity lets the caller grant subnet access before the cluster exists, which custom VNets need.
   identity {
-    type = "SystemAssigned"
+    type         = var.identity.type
+    identity_ids = var.identity.type == "UserAssigned" ? var.identity.identity_ids : null
   }
 
   azure_active_directory_role_based_access_control {
     tenant_id              = var.tenant_id
-    admin_group_object_ids = var.admin_group_object_ids
+    admin_group_object_ids = var.settings.admin_group_object_ids
     azure_rbac_enabled     = true
   }
 
   default_node_pool {
-    name            = "system"
-    vm_size         = var.system_node_vm_size
-    node_count      = var.system_node_count
-    zones           = var.system_node_zones
-    os_disk_size_gb = var.system_node_os_disk_size_gb
-    vnet_subnet_id  = var.node_subnet_id
-    max_pods        = 110
+    name            = var.default_node_pool.name
+    vm_size         = var.default_node_pool.vm_size
+    node_count      = var.default_node_pool.node_count
+    zones           = var.default_node_pool.zones
+    os_disk_size_gb = var.default_node_pool.os_disk_size_gb
+    vnet_subnet_id  = var.default_node_pool.vnet_subnet_id
+    max_pods        = var.default_node_pool.max_pods
 
     upgrade_settings {
-      max_surge = "10%"
+      max_surge = var.default_node_pool.max_surge
     }
   }
 
@@ -44,46 +46,35 @@ resource "azurerm_kubernetes_cluster" "this" {
     network_plugin_mode = "overlay"
     network_data_plane  = "cilium"
     network_policy      = "cilium"
-    pod_cidr            = var.pod_cidr
-    service_cidr        = var.service_cidr
-    dns_service_ip      = var.dns_service_ip
+    pod_cidr            = var.network.pod_cidr
+    service_cidr        = var.network.service_cidr
+    dns_service_ip      = var.network.dns_service_ip
     load_balancer_sku   = "standard"
   }
 
   dynamic "api_server_access_profile" {
-    for_each = length(var.api_server_authorized_ip_ranges) > 0 ? [1] : []
+    for_each = length(var.settings.api_server_authorized_ip_ranges) > 0 ? [1] : []
 
     content {
-      authorized_ip_ranges = var.api_server_authorized_ip_ranges
+      authorized_ip_ranges = var.settings.api_server_authorized_ip_ranges
     }
   }
 
   key_vault_secrets_provider {
-    secret_rotation_enabled = true
+    secret_rotation_enabled = var.settings.secret_rotation_enabled
   }
 
-  oms_agent {
-    log_analytics_workspace_id      = var.log_analytics_workspace_id
-    msi_auth_for_monitoring_enabled = true
+  dynamic "oms_agent" {
+    for_each = var.monitoring.enabled ? [1] : []
+
+    content {
+      log_analytics_workspace_id      = var.monitoring.log_analytics_workspace_id
+      msi_auth_for_monitoring_enabled = true
+    }
   }
 
   # Required in azurerm 5.16; Manual keeps auto-provisioning off for a fixed pool.
   node_provisioning_profile {
     mode = "Manual"
   }
-}
-
-# Network Contributor on the node subnet only; the cluster identity manages node NICs there.
-resource "azurerm_role_assignment" "cluster_network_contributor" {
-  scope                = var.node_subnet_id
-  role_definition_name = "Network Contributor"
-  principal_id         = azurerm_kubernetes_cluster.this.identity[0].principal_id
-}
-
-resource "azurerm_role_assignment" "cluster_admin" {
-  for_each = toset(var.cluster_admin_principal_ids)
-
-  scope                = azurerm_kubernetes_cluster.this.id
-  role_definition_name = "Azure Kubernetes Service RBAC Cluster Admin"
-  principal_id         = each.value
 }

@@ -27,3 +27,8 @@ output "node_resource_group" {
   description = "Resource group holding the cluster nodes."
   value       = azurerm_kubernetes_cluster.this.node_resource_group
 }
+
+output "cluster_identity_principal_id" {
+  description = "Cluster system-assigned identity principal ID, or null for a user-assigned identity."
+  value       = var.identity.type == "SystemAssigned" ? azurerm_kubernetes_cluster.this.identity[0].principal_id : null
+}

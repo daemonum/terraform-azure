@@ -28,77 +28,76 @@ variable "tenant_id" {
   }
 }
 
-variable "sku_name" {
-  type        = string
-  description = "Key Vault SKU: standard or premium."
-  default     = "standard"
+variable "settings" {
+  type = object({
+    sku_name                      = optional(string, "standard")
+    soft_delete_retention_days    = optional(number, 7)
+    purge_protection_enabled      = optional(bool, true)
+    public_network_access_enabled = optional(bool, false)
+    network_acls = optional(object({
+      default_action = optional(string, "Deny")
+      bypass         = optional(string, "AzureServices")
+      ip_rules       = optional(list(string), [])
+    }), {})
+  })
+  description = "Key Vault settings; defaults are secure."
+  # Repeated from the optional defaults so static scanners can verify the secure defaults.
+  default = {
+    sku_name                      = "standard"
+    soft_delete_retention_days    = 7
+    purge_protection_enabled      = true
+    public_network_access_enabled = false
+    network_acls = {
+      default_action = "Deny"
+      bypass         = "AzureServices"
+      ip_rules       = []
+    }
+  }
 
   validation {
-    condition     = contains(["standard", "premium"], var.sku_name)
-    error_message = "sku_name must be standard or premium."
+    condition     = contains(["standard", "premium"], var.settings.sku_name)
+    error_message = "settings.sku_name must be standard or premium."
+  }
+
+  validation {
+    condition     = var.settings.soft_delete_retention_days >= 7 && var.settings.soft_delete_retention_days <= 90 && floor(var.settings.soft_delete_retention_days) == var.settings.soft_delete_retention_days
+    error_message = "settings.soft_delete_retention_days must be a whole number between 7 and 90."
+  }
+
+  validation {
+    condition     = contains(["Allow", "Deny"], var.settings.network_acls.default_action)
+    error_message = "settings.network_acls.default_action must be Allow or Deny."
+  }
+
+  validation {
+    condition     = contains(["AzureServices", "None"], var.settings.network_acls.bypass)
+    error_message = "settings.network_acls.bypass must be AzureServices or None."
+  }
+
+  validation {
+    condition     = alltrue([for cidr in var.settings.network_acls.ip_rules : can(cidrhost(cidr, 0))])
+    error_message = "settings.network_acls.ip_rules must contain only valid CIDR blocks."
   }
 }
 
-variable "soft_delete_retention_days" {
-  type        = number
-  description = "Soft-delete retention in days (7-90)."
-  default     = 7
-
-  validation {
-    condition     = var.soft_delete_retention_days >= 7 && var.soft_delete_retention_days <= 90 && floor(var.soft_delete_retention_days) == var.soft_delete_retention_days
-    error_message = "soft_delete_retention_days must be a whole number between 7 and 90."
-  }
-}
-
-variable "purge_protection_enabled" {
-  type        = bool
-  description = "Block purging soft-deleted vaults; set false in dev so destroy and recreate is not blocked."
-  default     = true
-}
-
-variable "public_network_access_enabled" {
-  type        = bool
-  description = "Allow public network access; keep false with a private endpoint."
-  default     = false
-}
-
-variable "allowed_ip_ranges" {
-  type        = list(string)
-  description = "Firewall-allowed CIDR blocks when public access is enabled."
-  default     = []
-
-  validation {
-    condition     = alltrue([for cidr in var.allowed_ip_ranges : can(cidrhost(cidr, 0))])
-    error_message = "allowed_ip_ranges must contain only valid CIDR blocks."
-  }
-}
-
-variable "enable_private_endpoint" {
-  type        = bool
-  description = "Create a private endpoint, private DNS zone and VNet link."
-  default     = false
-}
-
-variable "private_endpoint_subnet_id" {
-  type        = string
-  description = "Private endpoint subnet ID; required when enable_private_endpoint is true."
+variable "private_endpoint" {
+  type = object({
+    name                            = string
+    subnet_id                       = string
+    private_service_connection_name = string
+    private_dns_zone_ids            = list(string)
+  })
+  description = "Optional private endpoint settings; the caller creates the private DNS zone and its VNet link."
   default     = null
-
-  validation {
-    condition     = !var.enable_private_endpoint || (var.private_endpoint_subnet_id != null && length(var.private_endpoint_subnet_id) > 0)
-    error_message = "private_endpoint_subnet_id must be set when enable_private_endpoint is true."
-  }
 }
 
-variable "virtual_network_id" {
-  type        = string
-  description = "VNet ID linked to the private DNS zone; required when enable_private_endpoint is true."
-  default     = null
-
-  validation {
-    condition     = !var.enable_private_endpoint || (var.virtual_network_id != null && length(var.virtual_network_id) > 0)
-    error_message = "virtual_network_id must be set when enable_private_endpoint is true."
-  }
+variable "role_assignments" {
+  type = map(object({
+    role_definition_name = string
+    principal_id         = string
+  }))
+  description = "Map of static keys to Azure role assignments scoped to the Key Vault."
+  default     = {}
 }
 
 variable "tags" {

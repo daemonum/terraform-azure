@@ -14,11 +14,11 @@ output "action_group_id" {
 }
 
 output "diagnostic_setting_ids" {
-  description = "Map of diagnostic target keys to setting IDs."
+  description = "Map of diagnostic setting keys to setting IDs."
   value       = { for key, setting in azurerm_monitor_diagnostic_setting.this : key => setting.id }
 }
 
-output "aks_cpu_alert_id" {
-  description = "AKS CPU alert ID, or null when disabled."
-  value       = one(azurerm_monitor_metric_alert.aks_cpu[*].id)
+output "metric_alert_ids" {
+  description = "Map of metric alert keys to alert IDs."
+  value       = { for key, alert in azurerm_monitor_metric_alert.this : key => alert.id }
 }

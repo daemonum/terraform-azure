@@ -15,6 +15,7 @@ locals {
   action_group_name   = "ag-${local.prefix}"
   action_group_short  = "daemonum-dev"
   aks_name            = "aks-${local.prefix}"
+  aks_identity_name   = "id-${local.prefix}-aks"
   aks_dns_prefix      = "${local.prefix}-aks"
 
   aks_nodes_subnet_name           = "snet-${local.prefix}-aks-nodes"

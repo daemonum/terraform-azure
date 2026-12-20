@@ -6,6 +6,13 @@ resource "azurerm_resource_group" "this" {
   tags     = local.tags
 }
 
+resource "azurerm_user_assigned_identity" "aks" {
+  name                = local.aks_identity_name
+  location            = local.location
+  resource_group_name = azurerm_resource_group.this.name
+  tags                = local.tags
+}
+
 module "network" {
   source = "../../modules/network"
 
@@ -109,7 +116,10 @@ module "aks" {
   tenant_id           = data.azurerm_client_config.current.tenant_id
   tags                = local.tags
 
-  identity = {}
+  identity = {
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.aks.id]
+  }
 
   default_node_pool = {
     name            = "system"
@@ -131,6 +141,8 @@ module "aks" {
     enabled                    = true
     log_analytics_workspace_id = module.monitoring.log_analytics_workspace_id
   }
+
+  depends_on = [azurerm_role_assignment.aks_network_contributor]
 }
 
 module "monitoring" {
@@ -187,7 +199,7 @@ module "monitoring" {
 resource "azurerm_role_assignment" "aks_network_contributor" {
   scope                = module.network.subnet_ids["aks_nodes"]
   role_definition_name = "Network Contributor"
-  principal_id         = module.aks.cluster_identity_principal_id
+  principal_id         = azurerm_user_assigned_identity.aks.principal_id
 }
 
 resource "azurerm_role_assignment" "aks_cluster_admin" {

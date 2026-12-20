@@ -9,7 +9,8 @@ compact: true
 # Do not download external Terraform modules during scans.
 download-external-modules: false
 
-# Every skipped check must be listed under skip-check with a reason in a comment.
+# Repo-wide skipped checks must be listed under skip-check with a reason in a comment.
+# A check may instead be skipped inline for one resource with a checkov skip comment and a reason.
 skip-check:
   # Demo cluster uses the Free SKU tier to keep cost down; sku_tier variable allows Standard.
   - CKV_AZURE_170

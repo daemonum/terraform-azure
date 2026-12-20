@@ -36,3 +36,8 @@ rule "terraform_typed_variables" {
 rule "terraform_standard_module_structure" {
   enabled = true
 }
+
+# this repo must be fully destroyable for short test deployments; prevent_destroy cannot be set per environment, and accidental Key Vault deletion is covered by soft delete plus purge protection in prod.
+rule "azurerm_resources_missing_prevent_destroy" {
+  enabled = false
+}

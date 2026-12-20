@@ -18,6 +18,7 @@ resource "azurerm_virtual_network" "this" {
 }
 
 resource "azurerm_subnet" "this" {
+  #checkov:skip=CKV2_AZURE_31: False positive for for_each subnets: azurerm_subnet_network_security_group_association.this associates every subnet that defines an NSG, but Checkov links only the first.
   for_each = var.subnets
 
   name                              = each.value.name

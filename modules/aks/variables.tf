@@ -111,8 +111,8 @@ variable "default_node_pool" {
   }
 
   validation {
-    condition     = var.default_node_pool.max_pods >= 10 && var.default_node_pool.max_pods <= 250 && floor(var.default_node_pool.max_pods) == var.default_node_pool.max_pods
-    error_message = "default_node_pool.max_pods must be a whole number between 10 and 250."
+    condition     = var.default_node_pool.max_pods >= 50 && var.default_node_pool.max_pods <= 250 && floor(var.default_node_pool.max_pods) == var.default_node_pool.max_pods
+    error_message = "default_node_pool.max_pods must be a whole number between 50 and 250."
   }
 }
 

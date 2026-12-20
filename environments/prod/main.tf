@@ -59,6 +59,15 @@ module "network" {
             source_address_prefix      = local.aks_nodes_prefix
             destination_address_prefix = "*"
           },
+          {
+            name                       = "DenyVirtualNetworkInbound"
+            priority                   = 4000
+            direction                  = "Inbound"
+            access                     = "Deny"
+            protocol                   = "*"
+            source_address_prefix      = "VirtualNetwork"
+            destination_address_prefix = "*"
+          },
         ]
       }
     }
@@ -78,6 +87,7 @@ resource "azurerm_private_dns_zone_virtual_network_link" "vaultcore" {
   tags                = local.tags
 }
 
+# Vault data-plane access is private only, so adding Key Vault secrets from a GitHub-hosted runner would get 403.
 module "keyvault" {
   source = "../../modules/keyvault"
 

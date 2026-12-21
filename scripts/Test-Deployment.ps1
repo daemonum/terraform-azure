@@ -329,10 +329,11 @@ Invoke-Check -Name 'Key Vault purge protection' -FailureDetail 'Key Vault not fo
     }
     $value = Get-VaultProperty -Vault $Vault -Name 'enablePurgeProtection'
     $expected = if ($Config.PurgeProtection) { 'enabled' } else { 'disabled' }
-    if ($value -isnot [bool]) {
-        return [pscustomobject]@{ Passed = $false; Detail = 'Purge protection value missing or unreadable' }
+    # Azure reports null when purge protection was never enabled.
+    if (($null -ne $value) -and ($value -isnot [bool])) {
+        return [pscustomobject]@{ Passed = $false; Detail = 'Purge protection value is not a boolean' }
     }
-    $passed = $value -eq $Config.PurgeProtection
+    $passed = ([bool]$value) -eq $Config.PurgeProtection
     [pscustomobject]@{
         Passed = $passed
         Detail = if ($passed) { "Purge protection $expected" } else { "Purge protection does not match expected ($expected)" }

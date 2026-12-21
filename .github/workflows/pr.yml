@@ -87,3 +87,16 @@ jobs:
         run: |
           set -euo pipefail
           actionlint
+
+      # Lint PowerShell scripts with PSScriptAnalyzer.
+      - name: PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+          Install-Module -Name PSScriptAnalyzer -RequiredVersion 1.25.0 -Scope CurrentUser -Force -Repository PSGallery
+          $results = Invoke-ScriptAnalyzer -Path scripts -Recurse -Severity Warning, Error
+          if (@($results).Count -gt 0) {
+            $results | Format-Table -AutoSize
+            exit 1
+          }

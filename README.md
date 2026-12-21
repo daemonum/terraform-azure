@@ -435,13 +435,13 @@ environment approval gate, apply of the saved plan and read-only verify job), th
 destroy workflow (manual confirmation, OIDC destroy plan, shared `deploy-<env>`
 concurrency group and GitHub environment approval gate before applying the saved destroy
 plan), and `scripts/Test-Deployment.ps1`. The deploy and destroy workflows were run in
-dev on 2026-12-20.
+dev on 2026-12-20, and the verification script ran as the `verify` job against dev on
+2026-12-20.
 
 **Not yet:**
 
 - Prod has not been deployed.
 - No scheduled drift detection.
-- The post-deploy verification script has not yet run against a live environment.
 
 **Future:** a private AKS cluster (with the self-hosted runner or VPN it requires) and a
 custom least-privilege subnet role to replace Network Contributor for the AKS control

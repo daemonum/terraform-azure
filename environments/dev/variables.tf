@@ -31,10 +31,11 @@ variable "node_count" {
   }
 }
 
+# DASv5 has no vCPU quota in this subscription; DASv4 has 10 in westus.
 variable "node_vm_size" {
   type        = string
   description = "Azure VM size for the AKS system node pool."
-  default     = "Standard_D2as_v5"
+  default     = "Standard_D2as_v4"
 
   validation {
     condition     = can(regex("^[A-Za-z0-9_]+$", var.node_vm_size))

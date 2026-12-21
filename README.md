@@ -94,10 +94,12 @@ placeholder values and a provider lock file.
 | Resource group | `rg-daemonum-dev-wus` | `rg-daemonum-prod-wus2` |
 | VNet address space | `10.20.0.0/16` (`10.20.1.0/24` nodes, `10.20.2.0/24` endpoints) | `10.21.0.0/16` (`10.21.1.0/24` nodes, `10.21.2.0/24` endpoints) |
 | AKS system node pool | 1 node, no availability zones | 3 nodes, zones `1`, `2`, `3` |
-| VM size and OS disk | `Standard_D2as_v5`, 30 GiB, max 110 pods | `Standard_D2as_v5`, 30 GiB, max 110 pods |
+| VM size and OS disk | `Standard_D2as_v4`, 30 GiB, max 110 pods | `Standard_D2as_v5`, 30 GiB, max 110 pods |
 | Key Vault purge protection | Off | On |
 | Log Analytics retention / daily cap | 30 days / 1 GB | 30 days / 10 GB |
 | Remote state key | `dev.terraform.tfstate` | `prod.terraform.tfstate` |
+
+Dev uses the v4 size because the subscription has no DASv5 vCPU quota.
 
 Other defaults are shared: AKS Free SKU tier, Kubernetes automatic patch upgrades,
 NodeImage OS upgrades, Azure Policy enabled, secret rotation enabled, and a private

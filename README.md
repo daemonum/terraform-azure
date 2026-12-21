@@ -24,7 +24,7 @@ and pull-request quality gates.
 | Monitoring and alerts | Log Analytics workspace (PerGB2018, 30-day retention), diagnostic settings for AKS and Key Vault, an email action group and a node CPU above 80% metric alert. |
 | Remote state | Azure Storage backend with Entra ID authentication (`use_azuread_auth = true`) and separate state keys for dev and prod. |
 | PR checks | Pull requests run Terraform fmt, validate both environments, TFLint with the repo ruleset, Checkov, terraform-docs drift checks and actionlint using tools pinned in `mise.toml`, and PSScriptAnalyzer pinned to 1.25.0 from PSGallery. |
-| Verification | Read-only `scripts/Test-Deployment.ps1` checks a deployed environment with Azure CLI show/list commands and a PASS/FAIL table; runs as the deploy workflow's `verify` job and locally after `az login`. Not yet run against a live environment. |
+| Verification | Read-only `scripts/Test-Deployment.ps1` checks a deployed environment with Azure CLI show/list commands and a PASS/FAIL table; runs as the deploy workflow's `verify` job and locally after `az login`. Ran as the `verify` job against dev on 2026-12-20: 17 of 18 checks passed; the one failure was the null purge protection handling, fixed since. |
 | Deploy workflow | Pushes to `main` (dev) or a manual dispatch (dev/prod) run an OIDC-authenticated Terraform plan, wait for GitHub environment approval, apply the encrypted saved plan, then run the read-only verification check. Verified in dev on 2026-12-20; prod has not been deployed. |
 | Destroy workflow | A manual dispatch on `main` with a matching confirmation input runs an OIDC-authenticated destroy plan, then waits for GitHub environment approval before applying the encrypted saved destroy plan. Shares the deploy concurrency group per environment so deploy and destroy never overlap. Verified in dev on 2026-12-20. |
 
@@ -316,7 +316,9 @@ after `mise install` and `az login`:
 pwsh scripts/Test-Deployment.ps1 -Environment dev
 ```
 
-The script has not yet run against a live environment.
+It ran as the `verify` job against dev on 2026-12-20 and passed 17 of 18 checks; the one
+failure was the Key Vault purge protection check treating Azure's `null` (never enabled)
+as unreadable, fixed since.
 
 ## Tear down
 

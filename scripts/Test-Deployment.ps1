@@ -184,9 +184,25 @@ Invoke-Check -Name 'Resource group exists' -FailureDetail 'Resource group not fo
     }
 }
 
+$Aks = $null
+$Vault = $null
+$Workspace = $null
+try { $Aks = Get-AksCluster } catch { $Aks = $null }
+try { $Vault = Get-KeyVault } catch { $Vault = $null }
+try {
+    $Workspace = Invoke-AzJson -AzArguments @(
+        'monitor', 'log-analytics', 'workspace', 'show',
+        '--resource-group', $Config.ResourceGroup,
+        '--name', $Config.Workspace
+    )
+}
+catch { $Workspace = $null }
+
 Invoke-Check -Name 'AKS provisioningState' -FailureDetail 'AKS cluster not found or az call failed' -Body {
-    $aks = Get-AksCluster
-    $state = Get-PropValue -Object $aks -Path @('provisioningState')
+    if ($null -eq $Aks) {
+        return [pscustomobject]@{ Passed = $false; Detail = 'AKS cluster could not be fetched' }
+    }
+    $state = Get-PropValue -Object $Aks -Path @('provisioningState')
     [pscustomobject]@{
         Passed = ($state -eq 'Succeeded')
         Detail = if ($state -eq 'Succeeded') { 'provisioningState Succeeded' } elseif ($state -is [string]) { "provisioningState $state" } else { 'provisioningState missing' }
@@ -194,10 +210,12 @@ Invoke-Check -Name 'AKS provisioningState' -FailureDetail 'AKS cluster not found
 }
 
 Invoke-Check -Name 'AKS powerState' -FailureDetail 'AKS cluster not found or az call failed' -Body {
-    $aks = Get-AksCluster
-    $powerState = Get-PropValue -Object $aks -Path @('powerState', 'code')
+    if ($null -eq $Aks) {
+        return [pscustomobject]@{ Passed = $false; Detail = 'AKS cluster could not be fetched' }
+    }
+    $powerState = Get-PropValue -Object $Aks -Path @('powerState', 'code')
     if ($null -eq $powerState) {
-        $powerState = Get-PropValue -Object $aks -Path @('powerState')
+        $powerState = Get-PropValue -Object $Aks -Path @('powerState')
     }
     $isRunning = ($powerState -is [string]) -and ($powerState -eq 'Running')
     [pscustomobject]@{
@@ -207,8 +225,10 @@ Invoke-Check -Name 'AKS powerState' -FailureDetail 'AKS cluster not found or az 
 }
 
 Invoke-Check -Name 'AKS node count' -FailureDetail 'AKS cluster not found or az call failed' -Body {
-    $aks = Get-AksCluster
-    $pool = @(Get-PropValue -Object $aks -Path @('agentPoolProfiles')) |
+    if ($null -eq $Aks) {
+        return [pscustomobject]@{ Passed = $false; Detail = 'AKS cluster could not be fetched' }
+    }
+    $pool = @(Get-PropValue -Object $Aks -Path @('agentPoolProfiles')) |
         Where-Object { (Get-PropValue -Object $_ -Path @('name')) -ieq 'system' } |
         Select-Object -First 1
     $actual = Get-PropValue -Object $pool -Path @('count')
@@ -220,8 +240,10 @@ Invoke-Check -Name 'AKS node count' -FailureDetail 'AKS cluster not found or az 
 }
 
 Invoke-Check -Name 'AKS VM size' -FailureDetail 'AKS cluster not found or az call failed' -Body {
-    $aks = Get-AksCluster
-    $pool = @(Get-PropValue -Object $aks -Path @('agentPoolProfiles')) |
+    if ($null -eq $Aks) {
+        return [pscustomobject]@{ Passed = $false; Detail = 'AKS cluster could not be fetched' }
+    }
+    $pool = @(Get-PropValue -Object $Aks -Path @('agentPoolProfiles')) |
         Where-Object { (Get-PropValue -Object $_ -Path @('name')) -ieq 'system' } |
         Select-Object -First 1
     $actual = Get-PropValue -Object $pool -Path @('vmSize')
@@ -233,9 +255,11 @@ Invoke-Check -Name 'AKS VM size' -FailureDetail 'AKS cluster not found or az cal
 }
 
 Invoke-Check -Name 'AKS Entra ID with Azure RBAC' -FailureDetail 'AKS cluster not found or az call failed' -Body {
-    $aks = Get-AksCluster
-    $managed = Get-PropValue -Object $aks -Path @('aadProfile', 'managed')
-    $rbac = Get-PropValue -Object $aks -Path @('aadProfile', 'enableAzureRBAC')
+    if ($null -eq $Aks) {
+        return [pscustomobject]@{ Passed = $false; Detail = 'AKS cluster could not be fetched' }
+    }
+    $managed = Get-PropValue -Object $Aks -Path @('aadProfile', 'managed')
+    $rbac = Get-PropValue -Object $Aks -Path @('aadProfile', 'enableAzureRBAC')
     $passed = ($managed -eq $true) -and ($rbac -eq $true)
     [pscustomobject]@{
         Passed = $passed
@@ -244,8 +268,10 @@ Invoke-Check -Name 'AKS Entra ID with Azure RBAC' -FailureDetail 'AKS cluster no
 }
 
 Invoke-Check -Name 'AKS local accounts disabled' -FailureDetail 'AKS cluster not found or az call failed' -Body {
-    $aks = Get-AksCluster
-    $passed = (Get-PropValue -Object $aks -Path @('disableLocalAccounts')) -eq $true
+    if ($null -eq $Aks) {
+        return [pscustomobject]@{ Passed = $false; Detail = 'AKS cluster could not be fetched' }
+    }
+    $passed = (Get-PropValue -Object $Aks -Path @('disableLocalAccounts')) -eq $true
     [pscustomobject]@{
         Passed = $passed
         Detail = if ($passed) { 'Local accounts disabled' } else { 'Local accounts not disabled' }
@@ -253,8 +279,10 @@ Invoke-Check -Name 'AKS local accounts disabled' -FailureDetail 'AKS cluster not
 }
 
 Invoke-Check -Name 'AKS OIDC issuer enabled' -FailureDetail 'AKS cluster not found or az call failed' -Body {
-    $aks = Get-AksCluster
-    $passed = (Get-PropValue -Object $aks -Path @('oidcIssuerProfile', 'enabled')) -eq $true
+    if ($null -eq $Aks) {
+        return [pscustomobject]@{ Passed = $false; Detail = 'AKS cluster could not be fetched' }
+    }
+    $passed = (Get-PropValue -Object $Aks -Path @('oidcIssuerProfile', 'enabled')) -eq $true
     [pscustomobject]@{
         Passed = $passed
         Detail = if ($passed) { 'OIDC issuer enabled' } else { 'OIDC issuer not enabled' }
@@ -262,8 +290,10 @@ Invoke-Check -Name 'AKS OIDC issuer enabled' -FailureDetail 'AKS cluster not fou
 }
 
 Invoke-Check -Name 'AKS workload identity enabled' -FailureDetail 'AKS cluster not found or az call failed' -Body {
-    $aks = Get-AksCluster
-    $passed = (Get-PropValue -Object $aks -Path @('securityProfile', 'workloadIdentity', 'enabled')) -eq $true
+    if ($null -eq $Aks) {
+        return [pscustomobject]@{ Passed = $false; Detail = 'AKS cluster could not be fetched' }
+    }
+    $passed = (Get-PropValue -Object $Aks -Path @('securityProfile', 'workloadIdentity', 'enabled')) -eq $true
     [pscustomobject]@{
         Passed = $passed
         Detail = if ($passed) { 'Workload identity enabled' } else { 'Workload identity not enabled' }
@@ -271,8 +301,10 @@ Invoke-Check -Name 'AKS workload identity enabled' -FailureDetail 'AKS cluster n
 }
 
 Invoke-Check -Name 'Key Vault RBAC authorization' -FailureDetail 'Key Vault not found or az call failed' -Body {
-    $vault = Get-KeyVault
-    $passed = (Get-VaultProperty -Vault $vault -Name 'enableRbacAuthorization') -eq $true
+    if ($null -eq $Vault) {
+        return [pscustomobject]@{ Passed = $false; Detail = 'Key Vault could not be fetched' }
+    }
+    $passed = (Get-VaultProperty -Vault $Vault -Name 'enableRbacAuthorization') -eq $true
     [pscustomobject]@{
         Passed = $passed
         Detail = if ($passed) { 'RBAC authorization enabled' } else { 'RBAC authorization not enabled' }
@@ -280,8 +312,10 @@ Invoke-Check -Name 'Key Vault RBAC authorization' -FailureDetail 'Key Vault not 
 }
 
 Invoke-Check -Name 'Key Vault public network access' -FailureDetail 'Key Vault not found or az call failed' -Body {
-    $vault = Get-KeyVault
-    $value = Get-VaultProperty -Vault $vault -Name 'publicNetworkAccess'
+    if ($null -eq $Vault) {
+        return [pscustomobject]@{ Passed = $false; Detail = 'Key Vault could not be fetched' }
+    }
+    $value = Get-VaultProperty -Vault $Vault -Name 'publicNetworkAccess'
     $passed = ($value -is [string]) -and ($value -ieq 'Disabled')
     [pscustomobject]@{
         Passed = $passed
@@ -290,10 +324,15 @@ Invoke-Check -Name 'Key Vault public network access' -FailureDetail 'Key Vault n
 }
 
 Invoke-Check -Name 'Key Vault purge protection' -FailureDetail 'Key Vault not found or az call failed' -Body {
-    $vault = Get-KeyVault
-    $actual = [bool](Get-VaultProperty -Vault $vault -Name 'enablePurgeProtection')
-    $passed = $actual -eq $Config.PurgeProtection
+    if ($null -eq $Vault) {
+        return [pscustomobject]@{ Passed = $false; Detail = 'Key Vault could not be fetched' }
+    }
+    $value = Get-VaultProperty -Vault $Vault -Name 'enablePurgeProtection'
     $expected = if ($Config.PurgeProtection) { 'enabled' } else { 'disabled' }
+    if ($value -isnot [bool]) {
+        return [pscustomobject]@{ Passed = $false; Detail = 'Purge protection value missing or unreadable' }
+    }
+    $passed = $value -eq $Config.PurgeProtection
     [pscustomobject]@{
         Passed = $passed
         Detail = if ($passed) { "Purge protection $expected" } else { "Purge protection does not match expected ($expected)" }
@@ -353,14 +392,14 @@ Invoke-Check -Name 'Private DNS A record' -FailureDetail 'Private DNS zone not f
 }
 
 Invoke-Check -Name 'AKS diagnostic setting' -FailureDetail 'AKS diagnostic setting not found or az call failed' -Body {
-    $aks = Get-AksCluster
-    $workspace = Invoke-AzJson -AzArguments @(
-        'monitor', 'log-analytics', 'workspace', 'show',
-        '--resource-group', $Config.ResourceGroup,
-        '--name', $Config.Workspace
-    )
-    $aksId = Get-PropValue -Object $aks -Path @('id')
-    $workspaceId = Get-PropValue -Object $workspace -Path @('id')
+    if ($null -eq $Aks) {
+        return [pscustomobject]@{ Passed = $false; Detail = 'AKS cluster could not be fetched' }
+    }
+    if ($null -eq $Workspace) {
+        return [pscustomobject]@{ Passed = $false; Detail = 'Log Analytics workspace could not be fetched' }
+    }
+    $aksId = Get-PropValue -Object $Aks -Path @('id')
+    $workspaceId = Get-PropValue -Object $Workspace -Path @('id')
     if ([string]::IsNullOrEmpty($aksId) -or [string]::IsNullOrEmpty($workspaceId)) {
         [pscustomobject]@{
             Passed = $false
@@ -383,14 +422,14 @@ Invoke-Check -Name 'AKS diagnostic setting' -FailureDetail 'AKS diagnostic setti
 }
 
 Invoke-Check -Name 'Key Vault diagnostic setting' -FailureDetail 'Key Vault diagnostic setting not found or az call failed' -Body {
-    $vault = Get-KeyVault
-    $workspace = Invoke-AzJson -AzArguments @(
-        'monitor', 'log-analytics', 'workspace', 'show',
-        '--resource-group', $Config.ResourceGroup,
-        '--name', $Config.Workspace
-    )
-    $vaultId = Get-PropValue -Object $vault -Path @('id')
-    $workspaceId = Get-PropValue -Object $workspace -Path @('id')
+    if ($null -eq $Vault) {
+        return [pscustomobject]@{ Passed = $false; Detail = 'Key Vault could not be fetched' }
+    }
+    if ($null -eq $Workspace) {
+        return [pscustomobject]@{ Passed = $false; Detail = 'Log Analytics workspace could not be fetched' }
+    }
+    $vaultId = Get-PropValue -Object $Vault -Path @('id')
+    $workspaceId = Get-PropValue -Object $Workspace -Path @('id')
     if ([string]::IsNullOrEmpty($vaultId) -or [string]::IsNullOrEmpty($workspaceId)) {
         [pscustomobject]@{
             Passed = $false

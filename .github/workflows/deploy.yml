@@ -159,7 +159,7 @@ jobs:
 
   verify:
     needs: [plan, apply]
-    if: always() && needs.plan.result == 'success' && (needs.apply.result == 'success' || needs.apply.result == 'skipped')
+    if: always() && github.ref == 'refs/heads/main' && needs.plan.result == 'success' && (needs.apply.result == 'success' || needs.apply.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

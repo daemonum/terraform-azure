@@ -1,0 +1,164 @@
+name: Destroy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to destroy
+        required: true
+        default: dev
+        type: choice
+        options:
+          - dev
+          - prod
+      confirm:
+        description: Type the chosen environment name to confirm destroy
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment || 'dev' }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      id-token: write
+      contents: read
+    outputs:
+      has_changes: ${{ steps.plan.outputs.has_changes }}
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL }}
+      TF_VAR_cluster_admin_object_id: ${{ secrets.CLUSTER_ADMIN_OBJECT_ID }}
+      ENVIRONMENT: ${{ inputs.environment || 'dev' }}
+    steps:
+      - name: Confirm destroy target
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          set -euo pipefail
+          if [ "${CONFIRM}" != "${ENVIRONMENT}" ]; then
+            echo "Confirmation input must equal the chosen environment (${ENVIRONMENT}); refusing to destroy." >&2
+            exit 1
+          fi
+
+      # Check out without persisting the token in git config.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Install only Terraform from mise.toml, without the tool cache.
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: terraform
+          cache: false
+
+      # Native Terraform OIDC: the backend uses ARM_USE_OIDC and the GitHub token env vars.
+      - name: Terraform init
+        run: |
+          set -euo pipefail
+          terraform -chdir="environments/${ENVIRONMENT}" init -input=false -lockfile=readonly
+
+      - name: Terraform plan destroy
+        id: plan
+        run: |
+          set +e
+          terraform -chdir="environments/${ENVIRONMENT}" plan -destroy -input=false -detailed-exitcode -out=tfplan
+          code=$?
+          set -e
+          case "${code}" in
+            0) echo "has_changes=false" >> "${GITHUB_OUTPUT}" ;;
+            2) echo "has_changes=true" >> "${GITHUB_OUTPUT}" ;;
+            *) exit "${code}" ;;
+          esac
+
+      - name: Encrypt saved destroy plan
+        if: steps.plan.outputs.has_changes == 'true'
+        env:
+          TF_PLAN_PASSPHRASE: ${{ secrets.TF_PLAN_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TF_PLAN_PASSPHRASE:-}" ]; then
+            echo "TF_PLAN_PASSPHRASE repository secret is empty; cannot encrypt the saved destroy plan." >&2
+            exit 1
+          fi
+          plan="environments/${ENVIRONMENT}/tfplan"
+          openssl enc -aes-256-cbc -pbkdf2 -in "${plan}" -out "${plan}.enc" -pass env:TF_PLAN_PASSPHRASE
+          rm -f "${plan}"
+
+      # Upload only the encrypted plan and the lock file, with one-day retention.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.plan.outputs.has_changes == 'true'
+        with:
+          name: tfdestroy-${{ env.ENVIRONMENT }}
+          path: |
+            environments/${{ env.ENVIRONMENT }}/tfplan.enc
+            environments/${{ env.ENVIRONMENT }}/.terraform.lock.hcl
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1
+
+  destroy:
+    needs: plan
+    if: github.ref == 'refs/heads/main' && needs.plan.outputs.has_changes == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Environment protection rules (required reviewers) gate this job.
+    environment: ${{ inputs.environment || 'dev' }}
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      ENVIRONMENT: ${{ inputs.environment || 'dev' }}
+    steps:
+      # Check out without persisting the token in git config.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Install only Terraform from mise.toml, without the tool cache.
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: terraform
+          cache: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tfdestroy-${{ env.ENVIRONMENT }}
+          path: environments/${{ env.ENVIRONMENT }}
+
+      - name: Decrypt saved destroy plan
+        env:
+          TF_PLAN_PASSPHRASE: ${{ secrets.TF_PLAN_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TF_PLAN_PASSPHRASE:-}" ]; then
+            echo "TF_PLAN_PASSPHRASE repository secret is empty; cannot decrypt the saved destroy plan." >&2
+            exit 1
+          fi
+          plan="environments/${ENVIRONMENT}/tfplan"
+          openssl enc -d -aes-256-cbc -pbkdf2 -in "${plan}.enc" -out "${plan}" -pass env:TF_PLAN_PASSPHRASE
+
+      - name: Terraform init
+        run: |
+          set -euo pipefail
+          terraform -chdir="environments/${ENVIRONMENT}" init -input=false -lockfile=readonly
+
+      - name: Terraform apply saved destroy plan
+        run: |
+          set -euo pipefail
+          terraform -chdir="environments/${ENVIRONMENT}" apply -input=false tfplan

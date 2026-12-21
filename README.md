@@ -23,6 +23,7 @@ deployed to an Azure subscription.
 | Remote state | Azure Storage backend with Entra ID authentication (`use_azuread_auth = true`) and separate state keys for dev and prod. |
 | PR checks | Pull requests run Terraform fmt, validate both environments, TFLint with the repo ruleset, Checkov, terraform-docs drift checks and actionlint using tools pinned in `mise.toml`. |
 | Deploy workflow | Pushes to `main` (dev) or a manual dispatch (dev/prod) run an OIDC-authenticated Terraform plan, then wait for GitHub environment approval before applying the encrypted saved plan. Not run yet; nothing is deployed. |
+| Destroy workflow | A manual dispatch on `main` with a matching confirmation input runs an OIDC-authenticated destroy plan, then waits for GitHub environment approval before applying the encrypted saved destroy plan. Shares the deploy concurrency group per environment so deploy and destroy never overlap. Not run yet. |
 
 ## Architecture
 
@@ -69,6 +70,7 @@ flowchart TB
 .
 ├── .github/workflows/pr.yml      # pull request checks
 ├── .github/workflows/deploy.yml  # OIDC plan and approval-gated apply
+├── .github/workflows/destroy.yml # OIDC destroy plan and approval-gated destroy
 ├── .checkov.yaml                 # Checkov frameworks and justified skips
 ├── .terraform-docs.yml           # terraform-docs formatter and injection config
 ├── .tflint.hcl                   # Terraform and AzureRM lint rules
@@ -134,7 +136,10 @@ Key Vault endpoint in every environment.
   `private_endpoints` subnet and a linked `privatelink.vaultcore.azure.net` private DNS
   zone. That subnet's NSG allows TCP 443 only from the `aks_nodes` subnet and denies
   other virtual network inbound traffic. Dev turns purge protection off so the vault can
-  be destroyed and recreated; prod leaves it on.
+  be destroyed and recreated; prod leaves it on. Both environments explicitly set the
+  `key_vault` `purge_soft_delete_on_destroy = true` provider feature so a destroy in dev
+  purges the vault while prod purge protection keeps it soft-deleted for its retention
+  period.
 - **Justified Checkov skips.** Repo-wide skips live in `.checkov.yaml` with a reason
   each: `CKV_AZURE_170` (Free SKU tier to keep cost down; `sku_tier` allows Standard),
   `CKV_AZURE_115` (GitHub-hosted runners cannot reach a private API server; Entra ID-only
@@ -165,17 +170,18 @@ currently created by hand:
   into GitHub (for example with `gh secret set`) and never needs to be known by a person;
   the deploy workflow uses it to encrypt the saved plan artifact.
 - Required reviewers on the `dev` and `prod` GitHub environments; the deploy workflow's apply
-  job targets the chosen environment and waits for approval.
+  job and the destroy workflow's destroy job target the chosen environment and wait for
+  approval.
 - Federated credentials on `id-daemonum-github`. This repository uses GitHub immutable OIDC
   subjects, so the issuer prefix is `repo:daemonum@91997921/terraform-azure@1503708657` and
   the subjects are:
   - plan (`github-main`, entity **Branch**, branch `main`):
     `repo:daemonum@91997921/terraform-azure@1503708657:ref:refs/heads/main`, used by the
     plan job, which has no GitHub environment so it does not need approval;
-  - apply (entity **Environment**, one credential each for `dev` and `prod`):
+  - apply and destroy (entity **Environment**, one credential each for `dev` and `prod`):
     `repo:daemonum@91997921/terraform-azure@1503708657:environment:dev` and
     `repo:daemonum@91997921/terraform-azure@1503708657:environment:prod`, used by the apply
-    job.
+    and destroy jobs.
   When adding a federated credential in the Azure portal, the portal fills the subject in
   from the selected scenario. Verify the actual customization with
   `gh api repos/daemonum/terraform-azure/actions/oidc/customization/sub`.
@@ -235,6 +241,64 @@ The saved plan is encrypted before upload, so the artifact contains only ciphert
 the lock file, and the plaintext plan exists only on the ephemeral runner. Nothing in the
 deploy workflow has been run against Azure yet.
 
+`.github/workflows/destroy.yml` runs only on `workflow_dispatch` (and only when the ref is
+`refs/heads/main`), with inputs `environment` (choice `dev` or `prod`, default `dev`) and
+`confirm` (required string). It uses the same `deploy-<env>` concurrency group as the
+deploy workflow with `cancel-in-progress: false`, so a destroy and a deploy for the same
+environment never overlap (GitHub still keeps only one pending run per group). It also has
+`contents: read` at workflow level, per-job `id-token: write`, the same OIDC settings from
+repository secrets, mise-installed Terraform with cache disabled, `terraform init
+-input=false -lockfile=readonly` and job timeouts.
+
+1. The `plan` job has no GitHub environment. Its first step fails immediately unless
+   `confirm` equals the chosen `environment`, with both inputs read from environment
+   variables and never interpolated into the script. It then runs
+   `terraform plan -destroy -input=false -detailed-exitcode -out=tfplan` with
+   `TF_VAR_alert_email` and `TF_VAR_cluster_admin_object_id` from repository secrets, and
+   records `has_changes` from the exit code (0 none, 2 changes, other error). When there are
+   changes it encrypts the plan to `tfplan.enc` with `openssl enc -aes-256-cbc -pbkdf2`
+   using `TF_PLAN_PASSPHRASE` from an environment variable, deletes the plaintext plan and
+   uploads only `tfplan.enc` and `.terraform.lock.hcl` as the `tfdestroy-<env>` artifact
+   with `retention-days: 1`.
+2. The `destroy` job needs `plan`, runs only when `has_changes` is true, and targets the
+   GitHub environment `dev` or `prod` (the approval gate and the `environment:<env>`
+   federated credential subject). It downloads `tfdestroy-<env>`, decrypts `tfplan.enc`,
+   runs `terraform init -input=false -lockfile=readonly` and applies the saved destroy plan
+   with `terraform apply -input=false tfplan`.
+
+Like deploy, the destroy workflow never echoes variables or writes to the job summary.
+
+## Tear down
+
+To destroy an environment, open **Actions → Destroy → Run workflow** on the `main` branch,
+choose `dev` or `prod`, and type the same environment name in `confirm`. The plan job
+refuses to run if `confirm` does not match the chosen environment. If there are changes,
+the destroy job waits for approval of the `dev` or `prod` GitHub environment before it
+applies the saved destroy plan. The `tfdestroy-<env>` artifact expires after one day, so
+approval must happen within that window.
+
+The destroy plan removes the resources managed in that environment's Terraform state:
+the resource group, virtual network, subnets and NSGs, the AKS cluster (including the
+Azure-managed node resource group `MC_*` that holds its nodes), the user-assigned control
+plane identity, Key Vault, private endpoint, private DNS zone and VNet link, Log
+Analytics workspace, action group, metric alert, diagnostic settings and the Terraform
+role assignments (Network Contributor on the `aks_nodes` subnet, AKS RBAC Cluster Admin on
+the cluster and Key Vault Secrets User on the vault). The remote state storage and the
+deployment identity are set up manually outside Terraform and are not removed.
+
+Key Vault purge behaviour differs only by purge protection, which is set per environment
+in `locals.tf`:
+
+- **dev:** purge protection is off. Both environments set the provider's `key_vault`
+  `purge_soft_delete_on_destroy = true`, so after the vault is soft-deleted on destroy the
+  provider purges it, and the vault name can be recreated immediately.
+- **prod:** purge protection is on. Azure does not allow the soft-deleted vault to be
+  purged until its retention period ends, so the provider leaves it soft-deleted. The
+  module default `soft_delete_retention_days` is 7, so the vault stays soft-deleted and
+  recoverable for that period before Azure purges it. Prod purge protection is unchanged.
+
+The destroy workflow has not been run against Azure yet.
+
 ## Design decisions
 
 - **West US 2 for prod over West US**, because West US has no availability zones; dev
@@ -288,26 +352,30 @@ This configuration creates billable resources if applied: AKS worker nodes and t
 disks, Log Analytics ingestion and retention (capped per day per environment), and the
 Key Vault private endpoint (plus private DNS and outbound data charges). The Free AKS
 SKU tier avoids the cluster uptime SLA charge but not node or log costs. Plan a short
-test deployment and then run `terraform destroy`; in dev, purge protection is off so the
-vault can be deleted and recreated, while prod's purge protection keeps a soft-deleted
-vault recoverable for the retention period.
+test deployment and then tear it down with the **Destroy** workflow (or `terraform
+destroy` locally) after approval. In dev, purge protection is off so the vault is purged on
+destroy and can be recreated; in prod, purge protection keeps the soft-deleted vault
+recoverable for its retention period.
 
 ## Known limitations
 
-- The plan and apply jobs share one deployment identity (`id-daemonum-github`) with write
-  access to the subscription, so the plan job could change Azure without waiting for
-  approval. A separate read-only identity for the plan job is on the roadmap.
+- The plan and apply/destroy jobs share one deployment identity (`id-daemonum-github`)
+  with write access to the subscription, so the plan jobs could change Azure without
+  waiting for approval. A separate read-only identity for the plan jobs is on the roadmap.
 
 ## Status and roadmap
 
 **Built:** the four Terraform modules, the `dev` and `prod` environments, the
 pull-request checks workflow with lint, validation, security scan, documentation and
-workflow linting, and the deploy workflow (OIDC plan, GitHub environment approval gate and
-apply of the saved plan). The deploy workflow has not been run yet.
+workflow linting, the deploy workflow (OIDC plan, GitHub environment approval gate and
+apply of the saved plan), and the destroy workflow (manual confirmation, OIDC destroy
+plan, shared `deploy-<env>` concurrency group and GitHub environment approval gate before
+applying the saved destroy plan). Neither the deploy nor the destroy workflow has been
+run yet.
 
 **Not yet:**
 
-- Nothing has been deployed to Azure yet.
+- Nothing has been deployed to or destroyed in Azure yet.
 - No scheduled drift detection.
 - No PowerShell post-deploy verification script (`mise.toml` pins PowerShell for it, but
   no script exists yet).

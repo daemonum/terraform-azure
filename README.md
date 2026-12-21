@@ -1,12 +1,14 @@
 # terraform-azure
 
+Dev was deployed end-to-end through the deploy workflow on 2026-12-20 (plan, approval,
+apply), checked in the Azure portal, and torn down with the destroy workflow the same
+day. Prod has not been deployed.
+
 A reusable Terraform baseline for an Azure Kubernetes Service platform, written with a
-regulated healthcare environment in mind. Four small modules (network, Key Vault,
-monitoring, AKS) are composed into
-two environment root modules, `dev` and `prod`, with Microsoft Entra ID authentication,
-network isolation, least-privilege role assignments, monitoring and pull-request
-quality gates. The configuration is ready to review and validate; nothing has been
-deployed to an Azure subscription.
+regulated healthcare environment in mind: four small modules (network, Key Vault,
+monitoring, AKS) composed into `dev` and `prod` environment root modules, with Microsoft
+Entra ID authentication, network isolation, least-privilege role assignments, monitoring
+and pull-request quality gates.
 
 ## Highlights
 
@@ -21,9 +23,10 @@ deployed to an Azure subscription.
 | Cilium overlay | Azure CNI overlay with Cilium data plane and network policy, so pods take IPs from a separate pod CIDR and the node subnet stays small. |
 | Monitoring and alerts | Log Analytics workspace (PerGB2018, 30-day retention), diagnostic settings for AKS and Key Vault, an email action group and a node CPU above 80% metric alert. |
 | Remote state | Azure Storage backend with Entra ID authentication (`use_azuread_auth = true`) and separate state keys for dev and prod. |
-| PR checks | Pull requests run Terraform fmt, validate both environments, TFLint with the repo ruleset, Checkov, terraform-docs drift checks and actionlint using tools pinned in `mise.toml`. |
-| Deploy workflow | Pushes to `main` (dev) or a manual dispatch (dev/prod) run an OIDC-authenticated Terraform plan, then wait for GitHub environment approval before applying the encrypted saved plan. Not run yet; nothing is deployed. |
-| Destroy workflow | A manual dispatch on `main` with a matching confirmation input runs an OIDC-authenticated destroy plan, then waits for GitHub environment approval before applying the encrypted saved destroy plan. Shares the deploy concurrency group per environment so deploy and destroy never overlap. Not run yet. |
+| PR checks | Pull requests run Terraform fmt, validate both environments, TFLint with the repo ruleset, Checkov, terraform-docs drift checks, actionlint and PSScriptAnalyzer using tools pinned in `mise.toml`. |
+| Verification | Read-only `scripts/Test-Deployment.ps1` checks a deployed environment with Azure CLI show/list commands and a PASS/FAIL table; runs as the deploy workflow's `verify` job and locally after `az login`. Not yet run against a live environment. |
+| Deploy workflow | Pushes to `main` (dev) or a manual dispatch (dev/prod) run an OIDC-authenticated Terraform plan, wait for GitHub environment approval, apply the encrypted saved plan, then run the read-only verification check. Verified in dev on 2026-12-20; prod has not been deployed. |
+| Destroy workflow | A manual dispatch on `main` with a matching confirmation input runs an OIDC-authenticated destroy plan, then waits for GitHub environment approval before applying the encrypted saved destroy plan. Shares the deploy concurrency group per environment so deploy and destroy never overlap. Verified in dev on 2026-12-20. |
 
 ## Architecture
 
@@ -68,8 +71,8 @@ flowchart TB
 
 ```
 .
-├── .github/workflows/pr.yml      # pull request checks
-├── .github/workflows/deploy.yml  # OIDC plan and approval-gated apply
+├── .github/workflows/pr.yml      # pull request checks including PSScriptAnalyzer
+├── .github/workflows/deploy.yml  # OIDC plan, approval-gated apply and verify
 ├── .github/workflows/destroy.yml # OIDC destroy plan and approval-gated destroy
 ├── .checkov.yaml                 # Checkov frameworks and justified skips
 ├── .terraform-docs.yml           # terraform-docs formatter and injection config
@@ -78,11 +81,13 @@ flowchart TB
 ├── environments/
 │   ├── dev/                      # dev root: main, locals, variables, outputs, providers, versions
 │   └── prod/                     # prod root with the same file set and backend key
-└── modules/
-    ├── aks/                      # AKS cluster, Entra ID RBAC, overlay networking, monitoring hook
-    ├── keyvault/                 # Key Vault, optional private endpoint and role assignments
-    ├── monitoring/               # Log Analytics, action group, diagnostic settings, metric alerts
-    └── network/                  # VNet, subnets, NSGs and rules
+├── modules/
+│   ├── aks/                      # AKS cluster, Entra ID RBAC, overlay networking, monitoring hook
+│   ├── keyvault/                 # Key Vault, optional private endpoint and role assignments
+│   ├── monitoring/               # Log Analytics, action group, diagnostic settings, metric alerts
+│   └── network/                  # VNet, subnets, NSGs and rules
+└── scripts/
+    └── Test-Deployment.ps1       # read-only post-deploy Azure verification
 ```
 
 Each `environments/*` directory also contains a `terraform.tfvars.example` with
@@ -132,7 +137,8 @@ Key Vault endpoint in every environment.
   `Role Based Access Control Administrator` role with an Azure ABAC condition that lets it
   assign or remove only these three roles, so it never holds `Owner` or
   `User Access Administrator`. This identity, its GitHub federated credentials and the
-  state storage are currently set up manually; bootstrap as code is on the roadmap.
+  state storage are set up by hand on purpose, because creating them needs Owner-level
+  rights the pipeline should never hold.
 - **Private Key Vault.** Public network access is disabled with a deny-by-default
   firewall, and the vault is reachable only through a private endpoint in the
   `private_endpoints` subnet and a linked `privatelink.vaultcore.azure.net` private DNS
@@ -158,8 +164,8 @@ Key Vault endpoint in every environment.
 
 ## Manual setup
 
-Bootstrap as code is on the roadmap, so the deployment identity and state storage are
-currently created by hand:
+The deployment identity and state storage are created by hand on purpose: creating them
+needs Owner-level rights that the pipeline should never hold.
 
 - The user-assigned managed identity `id-daemonum-github`, holding the built-in
   `Contributor` role on the subscription and `Role Based Access Control Administrator`
@@ -179,7 +185,8 @@ currently created by hand:
   the subjects are:
   - plan (`github-main`, entity **Branch**, branch `main`):
     `repo:daemonum@91997921/terraform-azure@1503708657:ref:refs/heads/main`, used by the
-    plan job, which has no GitHub environment so it does not need approval;
+    `plan` and `verify` jobs, which have no GitHub environment so they do not need
+    approval;
   - apply and destroy (entity **Environment**, one credential each for `dev` and `prod`):
     `repo:daemonum@91997921/terraform-azure@1503708657:environment:dev` and
     `repo:daemonum@91997921/terraform-azure@1503708657:environment:prod`, used by the apply
@@ -202,6 +209,8 @@ persisting credentials and installs the tool versions pinned in `mise.toml`, the
    (Terraform recommended rules, AzureRM rules and naming/documentation checks)
 5. `checkov -d . --config-file .checkov.yaml` for Terraform and GitHub Actions
 6. `actionlint` on the workflows
+7. `PSScriptAnalyzer` (pinned `1.25.0` from PSGallery) on `scripts/` recursively with
+   Warning and Error severity
 
 Checkout, mise and tool setup actions are pinned to commit SHAs.
 
@@ -209,11 +218,14 @@ Checkout, mise and tool setup actions are pinned to commit SHAs.
 `modules/**`, `mise.toml` or the workflow file (deploying `dev`), and on `workflow_dispatch`
 with an `environment` choice of `dev` or `prod`; dispatch runs are allowed only on `main`.
 It has `contents: read` at workflow level, and each job adds `id-token: write` for OIDC.
-Both jobs install only Terraform from `mise.toml` with the mise action cache disabled and
-run `terraform init -input=false -lockfile=readonly`. Runs for the same environment are
-serialized in the `deploy-<env>` concurrency group and an in-progress run is never
-cancelled, but GitHub keeps only one pending run per group, so a newer queued run replaces
-an older queued one. Both jobs have timeouts.
+The `plan` and `apply` jobs install only Terraform from `mise.toml` with the mise action
+cache disabled and run `terraform init -input=false -lockfile=readonly`; the `verify` job
+installs only PowerShell and authenticates the Azure CLI with `azure/login` (pinned
+`v3.1.0` by commit SHA) using OIDC and no GitHub environment, so it uses the same
+`github-main` branch federated credential as `plan`. All jobs have timeouts. Runs for the
+same environment are serialized in the `deploy-<env>` concurrency group and an in-progress
+run is never cancelled, but GitHub keeps only one pending run per group, so a newer
+queued run replaces an older queued one.
 
 1. The `plan` job has no GitHub environment, so it starts without approval. It uses
    Terraform's native OIDC authentication (`ARM_USE_OIDC=true`, `ARM_CLIENT_ID`,
@@ -238,10 +250,16 @@ an older queued one. Both jobs have timeouts.
    `TF_PLAN_PASSPHRASE` (failing clearly if the secret is empty), runs
    `terraform init -input=false -lockfile=readonly` and applies exactly the saved plan with
    `terraform apply -input=false tfplan`.
+4. The `verify` job needs `plan` and `apply`, runs with `always()` when `plan` succeeded
+   and `apply` succeeded or was skipped (no changes), has no GitHub environment, logs in
+   with `azure/login` OIDC from the same `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and
+   `AZURE_SUBSCRIPTION_ID` secrets, installs PowerShell from `mise.toml` with caching
+   disabled, and runs `scripts/Test-Deployment.ps1 -Environment "$ENVIRONMENT"` with the
+   environment expression from the dispatch input falling back to `dev`.
 
 The saved plan is encrypted before upload, so the artifact contains only ciphertext and
-the lock file, and the plaintext plan exists only on the ephemeral runner. Nothing in the
-deploy workflow has been run against Azure yet.
+the lock file, and the plaintext plan exists only on the ephemeral runner. Dev was
+deployed through this workflow on 2026-12-20; prod has not been deployed.
 
 `.github/workflows/destroy.yml` runs only on `workflow_dispatch` (and only when the ref is
 `refs/heads/main`), with inputs `environment` (choice `dev` or `prod`, default `dev`) and
@@ -269,6 +287,36 @@ repository secrets, mise-installed Terraform with cache disabled, `terraform ini
    with `terraform apply -input=false tfplan`.
 
 Like deploy, the destroy workflow never echoes variables or writes to the job summary.
+
+## Verification
+
+`scripts/Test-Deployment.ps1` is a read-only post-deploy check for one environment
+(`dev` or `prod`). It uses only Azure CLI `show` and `list` commands with `-o json` piped
+to `ConvertFrom-Json`, so it never changes Azure resources. It checks:
+
+- the resource group exists;
+- AKS `provisioningState` is `Succeeded` and `powerState` is `Running`;
+- the system node pool node count and VM size match the environment;
+- Entra ID is managed with Azure RBAC enabled, local accounts are disabled, and the
+  OIDC issuer and workload identity are enabled;
+- Key Vault RBAC authorization is on, public network access is `Disabled`, and purge
+  protection matches the environment;
+- the private endpoint connection is `Approved` and the private DNS zone has an A record
+  for the vault;
+- diagnostic settings on AKS and Key Vault point to the Log Analytics workspace;
+- the CPU metric alert exists and is enabled, and the action group exists.
+
+It prints a Check, Result and Detail table and exits 1 if any check fails. Detail never
+includes resource IDs, subscription IDs, tenant IDs, object IDs or email addresses so the
+output is safe in public logs. The deploy workflow runs it as the `verify` job after
+`apply` (and also when `apply` is skipped because there are no changes). Locally, run it
+after `mise install` and `az login`:
+
+```sh
+pwsh scripts/Test-Deployment.ps1 -Environment dev
+```
+
+The script has not yet run against a live environment.
 
 ## Tear down
 
@@ -299,7 +347,7 @@ in `locals.tf`:
   module default `soft_delete_retention_days` is 7, so the vault stays soft-deleted and
   recoverable for that period before Azure purges it. Prod purge protection is unchanged.
 
-The destroy workflow has not been run against Azure yet.
+The destroy workflow was run in dev on 2026-12-20 and removed the dev resources.
 
 ## Design decisions
 
@@ -346,6 +394,12 @@ tflint --recursive --config="$PWD/.tflint.hcl"
 
 checkov -d . --config-file .checkov.yaml
 actionlint
+
+pwsh -NoProfile -Command '
+  Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+  Install-Module PSScriptAnalyzer -RequiredVersion 1.25.0 -Scope CurrentUser -Force
+  Invoke-ScriptAnalyzer -Path scripts -Recurse -Severity Warning, Error
+'
 ```
 
 ## Cost note
@@ -361,29 +415,31 @@ recoverable for its retention period.
 
 ## Known limitations
 
-- The plan and apply/destroy jobs share one deployment identity (`id-daemonum-github`)
-  with write access to the subscription, so the plan jobs could change Azure without
-  waiting for approval. A separate read-only identity for the plan jobs is on the roadmap.
+- Prod uses `Standard_D2as_v5` for its system node pool, but this subscription has no
+  vCPU quota for that size. `Standard_D2as_v4` is not offered to this subscription in
+  `westus2` zones 1 and 2, so prod needs a different VM size or a quota request before it
+  can deploy.
+- The plan, verify, apply and destroy jobs share one deployment identity
+  (`id-daemonum-github`) with write access to the subscription, so the plan and verify
+  jobs could change Azure without waiting for approval. A separate read-only identity for
+  the plan and verify jobs is on the roadmap.
 
 ## Status and roadmap
 
 **Built:** the four Terraform modules, the `dev` and `prod` environments, the
-pull-request checks workflow with lint, validation, security scan, documentation and
-workflow linting, the deploy workflow (OIDC plan, GitHub environment approval gate and
-apply of the saved plan), and the destroy workflow (manual confirmation, OIDC destroy
-plan, shared `deploy-<env>` concurrency group and GitHub environment approval gate before
-applying the saved destroy plan). Neither the deploy nor the destroy workflow has been
-run yet.
+pull-request checks workflow with lint, validation, security scan, documentation,
+workflow linting and PowerShell linting, the deploy workflow (OIDC plan, GitHub
+environment approval gate, apply of the saved plan and read-only verify job), the
+destroy workflow (manual confirmation, OIDC destroy plan, shared `deploy-<env>`
+concurrency group and GitHub environment approval gate before applying the saved destroy
+plan), and `scripts/Test-Deployment.ps1`. The deploy and destroy workflows were run in
+dev on 2026-12-20.
 
 **Not yet:**
 
-- Nothing has been deployed to or destroyed in Azure yet.
+- Prod has not been deployed.
 - No scheduled drift detection.
-- No PowerShell post-deploy verification script (`mise.toml` pins PowerShell for it, but
-  no script exists yet).
-- No bootstrap configuration as code yet (remote state storage, deploy identity with its
-  GitHub federated credentials, including `github-main` for the plan job, and its
-  conditioned role assignments); they are currently set up manually.
+- The post-deploy verification script has not yet run against a live environment.
 
 **Future:** a private AKS cluster (with the self-hosted runner or VPN it requires) and a
 custom least-privilege subnet role to replace Network Contributor for the AKS control
